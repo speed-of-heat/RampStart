@@ -80,7 +80,7 @@ public sealed class SessionRunner
                 SetState(SessionState.LaunchingDcs);
                 LaunchDcs(ctx);
                 if (!await ProcessHelper.WaitForStartAsync(dcsName, TimeSpan.FromSeconds(cfg.Dcs.StartTimeoutSeconds), ctx.Token))
-                    throw new TimeoutException($"DCS did not start within {cfg.Dcs.StartTimeoutSeconds}s.");
+                    throw new System.TimeoutException($"DCS did not start within {cfg.Dcs.StartTimeoutSeconds}s.");
             }
             else
             {
