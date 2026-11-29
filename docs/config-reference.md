@@ -87,7 +87,7 @@ With `restore: true`, the exe path and command line are captured before stopping
 `serviceName`, `state`: `stopped` | `running`, `restore` (true), `timeoutSeconds` (30).
 
 ### `optionsPreset`
-`preset` (folder under `Saved Games\…\Config\Presets`) or `presetFile`,
+`preset` (any folder name under `Saved Games\…\Config\Presets`, e.g. `preset-vr`) or `presetFile`,
 `operation`: `sync` (default) | `apply` (preset → live) | `save` (live → preset).
 `sync` remembers which preset the live file came from. Against the same preset the newer file wins. If the live file came from a different preset, this preset is applied, so profiles with different presets never overwrite each other.
 Use `sync` in both preFlight and postFlight so changes made in game, via DCS Updater or in the preset file all carry through.
