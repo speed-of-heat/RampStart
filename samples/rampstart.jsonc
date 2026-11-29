@@ -59,7 +59,8 @@
         "type": "launch", "name": "MOZA Cockpit",
         "via": "scheduledTask", "taskName": "MozaCockpit", "processName": "MOZA Cockpit",
         "waitForStartSeconds": 20,
-        "closeOnExit": "never",     // FFB base – leave it running
+        // Runs elevated, so it's closed via an elevated kill task (scripts\New-RampStartKillTask.ps1).
+        "closeOnExit": "ifStarted", "closeMethod": "scheduledTask", "closeTaskName": "KillMozaCockpit",
       },
       {
         "type": "launch", "name": "Stream Deck",
@@ -128,6 +129,7 @@
           "type": "launch", "name": "Varjo Base",
           "via": "scheduledTask", "taskName": "LaunchVarjoBase", "processName": "VarjoBase",
           "waitForStartSeconds": 20, "waitAfterSeconds": 10,
+          "closeOnExit": "ifStarted", "closeMethod": "scheduledTask", "closeTaskName": "KillVarjoBase",
         },
         { "type": "group", "ref": "companions" },
         // :SetDefaultsforAudio – only if Varjo Base actually came up

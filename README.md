@@ -89,7 +89,21 @@ dotnet publish src/RampStart.App -c Release -r win-x64 --self-contained false -o
 
 ## Elevation
 
-RampStart runs unelevated. For anything that needs admin (elevated VoiceAttack, MOZA Cockpit, services), use the scheduled-task approach the .bat already used: `"via": "scheduledTask"` / `"method": "scheduledTask"` / the `schtask` action. A `service` action needs RampStart itself to run elevated.
+RampStart runs unelevated. Windows won't let an unelevated app close or kill an elevated one: WM_CLOSE is dropped (UIPI) and Kill is denied. RampStart logs a warning when that happens.
+
+For elevated apps (VoiceAttack, MOZA Cockpit, Varjo Base), use scheduled tasks set to "Run with highest privileges":
+
+* start: `"via": "scheduledTask", "taskName": "..."`
+* stop/close: `"method"` / `"closeMethod": "scheduledTask"` with a kill task
+
+Create the kill tasks from an elevated PowerShell:
+
+```powershell
+.\scripts\New-RampStartKillTask.ps1 -TaskName KillMozaCockpit -ProcessName "MOZA Cockpit.exe"
+.\scripts\New-RampStartKillTask.ps1 -TaskName KillVarjoBase  -ProcessName VarjoBase.exe
+```
+
+A `service` action needs RampStart itself to run elevated.
 
 ## Relationship to DCS-PreFlight
 

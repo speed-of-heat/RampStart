@@ -97,6 +97,37 @@ public static class ProcessHelper
     }
 
     /// <summary>
+    /// True if the process runs elevated (or its token can't be read, which from an unelevated
+    /// caller means it's at a higher integrity level). Such processes ignore WM_CLOSE from us
+    /// (UIPI) and refuse Kill – they need a scheduled task.
+    /// </summary>
+    public static bool IsElevated(int pid)
+    {
+        var h = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        if (h == IntPtr.Zero) return true;
+        try
+        {
+            if (!NativeMethods.OpenProcessToken(h, NativeMethods.TOKEN_QUERY, out var tok)) return true;
+            try
+            {
+                return NativeMethods.GetTokenInformation(tok, NativeMethods.TokenElevation, out var elevated, sizeof(int), out _)
+                       && elevated != 0;
+            }
+            finally { NativeMethods.CloseHandle(tok); }
+        }
+        finally { NativeMethods.CloseHandle(h); }
+    }
+
+    /// <summary>Warn once per call if we're unelevated and the target is elevated.</summary>
+    private static void WarnIfElevated(string name, Process[] procs, string what)
+    {
+        if (Environment.IsPrivilegedProcess) return;
+        if (procs.Any(p => { try { return IsElevated(p.Id); } catch { return false; } }))
+            Log.Warn($"    {name} runs elevated, so Windows blocks {what} from RampStart. " +
+                     "Use method/closeMethod \"scheduledTask\" with an elevated kill task (see scripts\\New-RampStartKillTask.ps1).");
+    }
+
+    /// <summary>
     /// Ask politely (WM_CLOSE to all its windows), wait, then optionally force.
     /// Returns true if no instance remains.
     /// </summary>
@@ -104,6 +135,7 @@ public static class ProcessHelper
     {
         var procs = Find(name);
         if (procs.Length == 0) return true;
+        WarnIfElevated(name, procs, "the close request");
         foreach (var p in procs)
         {
             try
@@ -127,10 +159,12 @@ public static class ProcessHelper
 
     public static async Task<bool> KillAsync(string name, TimeSpan timeout, CancellationToken ct)
     {
-        foreach (var p in Find(name))
+        var procs = Find(name);
+        WarnIfElevated(name, procs, "killing it");
+        foreach (var p in procs)
         {
             try { p.Kill(entireProcessTree: false); }
-            catch (Win32Exception ex) { Log.Warn($"Kill {name} ({p.Id}) denied: {ex.Message} – is it elevated? Use method 'scheduledTask'."); }
+            catch (Win32Exception ex) { Log.Warn($"    kill {name} ({p.Id}) denied: {ex.Message}"); }
             catch (InvalidOperationException) { /* already exited */ }
             finally { p.Dispose(); }
         }
