@@ -18,11 +18,14 @@ param(
 if ($ProcessName -notmatch '\.exe$') { $ProcessName += '.exe' }
 
 $action    = New-ScheduledTaskAction -Execute 'taskkill.exe' -Argument "/IM `"$ProcessName`" /F"
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+# S4U = "run whether user is logged on or not" without a stored password: the task runs in a
+# background session, so no console window flashes up. Fine for taskkill; don't use it for
+# tasks that start GUI apps (they'd be invisible).
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
 $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 1)
 
 if ($PSCmdlet.ShouldProcess($TaskName, "Register task killing $ProcessName")) {
     Register-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -Action $action `
         -Principal $principal -Settings $settings -Force | Out-Null
-    Write-Host "Created '$TaskName' → taskkill /IM `"$ProcessName`" /F (highest privileges)"
+    Write-Host "Created '$TaskName' → taskkill /IM `"$ProcessName`" /F (highest privileges, no window)"
 }
