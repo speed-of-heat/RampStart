@@ -9,9 +9,10 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>RampStart</AssemblyName>
     <RootNamespace>RampStart.App</RootNamespace>
-    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Version>0.1.0</Version>
+    <!-- Run on .NET 9+ if the .NET 8 desktop runtime isn't installed -->
+    <RollForward>Major</RollForward>
   </PropertyGroup>
 
   <ItemGroup>
