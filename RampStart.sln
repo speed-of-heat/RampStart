@@ -1,0 +1,25 @@
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RampStart.Core", "src\RampStart.Core\RampStart.Core.csproj", "{6E3B1C52-7A0F-4C1B-9B7E-1F0A2D3C4B51}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RampStart.App", "src\RampStart.App\RampStart.App.csproj", "{A2D4E6F8-1B3C-4D5E-8F70-9A1B2C3D4E52}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{6E3B1C52-7A0F-4C1B-9B7E-1F0A2D3C4B51}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6E3B1C52-7A0F-4C1B-9B7E-1F0A2D3C4B51}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6E3B1C52-7A0F-4C1B-9B7E-1F0A2D3C4B51}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6E3B1C52-7A0F-4C1B-9B7E-1F0A2D3C4B51}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A2D4E6F8-1B3C-4D5E-8F70-9A1B2C3D4E52}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A2D4E6F8-1B3C-4D5E-8F70-9A1B2C3D4E52}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A2D4E6F8-1B3C-4D5E-8F70-9A1B2C3D4E52}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A2D4E6F8-1B3C-4D5E-8F70-9A1B2C3D4E52}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

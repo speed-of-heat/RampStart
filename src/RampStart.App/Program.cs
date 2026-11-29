@@ -1,0 +1,96 @@
+using System.IO.Pipes;
+using RampStart.Core;
+using RampStart.Core.Config;
+
+namespace RampStart.App;
+
+internal sealed record StartupOptions(string? Command, string? Profile, string? ConfigPath, bool Validate)
+{
+    /// <summary>
+    /// RampStart.exe                 start the tray app
+    /// RampStart.exe --fly [profile] run a session (launches DCS)
+    /// RampStart.exe --wait [profile] pre-flight, then wait for DCS to be started elsewhere
+    /// RampStart.exe --end           end the current session (post-flight + restore now)
+    /// RampStart.exe --restore       restore a previous unfinished session
+    /// RampStart.exe --validate      check the config and report
+    /// RampStart.exe --config path   use a specific config file
+    /// </summary>
+    public static StartupOptions Parse(string[] args)
+    {
+        string? cmd = null, profile = null, config = null;
+        var validate = false;
+        for (var i = 0; i < args.Length; i++)
+        {
+            var a = args[i].ToLowerInvariant();
+            string? Next() => i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : null;
+            switch (a)
+            {
+                case "--fly": cmd = "fly"; profile = Next(); break;
+                case "--wait": cmd = "wait"; profile = Next(); break;
+                case "--end": cmd = "end"; break;
+                case "--restore": cmd = "restore"; break;
+                case "--validate": validate = true; break;
+                case "--config": config = Next(); break;
+            }
+        }
+        return new StartupOptions(cmd, profile, config, validate);
+    }
+
+    public string ToPipeMessage() => Command is null ? "show" : $"{Command}|{Profile}";
+}
+
+internal static class Program
+{
+    private const string MutexName = @"Local\RampStart.SingleInstance";
+    public static string PipeName => $"RampStart-{Environment.UserName}";
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        var opts = StartupOptions.Parse(args);
+        ApplicationConfiguration.Initialize();
+
+        if (opts.Validate)
+        {
+            Log.Initialise();
+            var path = AppPaths.ResolveConfigPath(opts.ConfigPath);
+            try
+            {
+                var cfg = ConfigLoader.Load(path);
+                MessageBox.Show($"{path}\n\nOK – {cfg.Profiles.Count} profile(s): {string.Join(", ", cfg.Profiles.Select(p => p.Name))}",
+                    "RampStart config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"{path}\n\n{ex.Message}", "RampStart config", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
+            }
+        }
+
+        using var mutex = new Mutex(true, MutexName, out var isFirst);
+        if (!isFirst)
+            return SendToRunningInstance(opts.ToPipeMessage()) ? 0 : 1;
+
+        Log.Initialise();
+        Log.Info($"RampStart {Application.ProductVersion} starting");
+        Application.Run(new TrayContext(opts));
+        return 0;
+    }
+
+    private static bool SendToRunningInstance(string message)
+    {
+        try
+        {
+            using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
+            client.Connect(3000);
+            using var w = new StreamWriter(client) { AutoFlush = true };
+            w.WriteLine(message);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}

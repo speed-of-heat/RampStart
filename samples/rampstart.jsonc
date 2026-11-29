@@ -1,0 +1,180 @@
+// RampStart config – a translation of DCSUpdater.bat v4.9.5.
+// JSON with comments and trailing commas allowed. Unknown keys are errors (catches typos).
+// Paths support %ENV% variables plus {dcsInstall} and {savedGames}.
+// Run "RampStart.exe --validate" (or tray → Reload config) after editing.
+{
+  "dcs": {
+    "installPath": "E:\\Games\\Eagle Dynamics\\DCS World Openbeta",
+    "executable": "bin-mt\\DCS.exe",        // relative to installPath
+    "arguments": "-w DCS.openbeta",          // keep Saved Games\DCS.openbeta as the profile folder
+    "savedGames": "%USERPROFILE%\\Saved Games\\DCS.openbeta",
+    "processName": "DCS",
+    "startTimeoutSeconds": 120,
+    "exitGraceSeconds": 10,
+  },
+
+  "general": {
+    "notifications": true,
+  },
+
+  // Reusable blocks, included with { "type": "group", "ref": "<name>" }.
+  "groups": {
+
+    // Things that hurt VR performance. Stopped before launch and brought back afterwards.
+    // All disabled until you choose which ones you actually want.
+    "performanceCleanup": [
+      {
+        "type": "stop", "name": "OneDrive (sync I/O during flight)", "enabled": false,
+        "process": "OneDrive", "restore": true, "restoreArguments": "/background",
+      },
+      {
+        "type": "stop", "name": "Example: browser", "enabled": false,
+        "processes": ["msedge", "chrome"], "restore": false,
+        "timeoutSeconds": 10, "force": false,   // never kill: may have unsaved work
+      },
+    ],
+
+    // Replaces :KillVoiceAttackifRunningatStart – VoiceAttack must not be running when DCS starts.
+    "stopVoiceAttack": [
+      {
+        "type": "stop", "process": "VoiceAttack",
+        "method": "scheduledTask", "taskName": "KillVoiceAttack", "timeoutSeconds": 30,
+      },
+    ],
+
+    // Shared by both profiles (:StartOpenkneeboard → :StartElgatoStreamDeck).
+    "companions": [
+      {
+        "type": "launch", "name": "OpenTabletDriver",
+        "path": "D:\\Games\\OpenTabletDriver\\OpenTabletDriver.UX.Wpf.exe",
+        "waitAfterSeconds": 5,
+        "closeOnExit": "ifStarted",
+      },
+      {
+        "type": "launch", "name": "OpenKneeboard",
+        "path": "C:\\Program Files\\OpenKneeboard\\bin\\OpenKneeboardApp.exe",
+        "closeOnExit": "ifStarted",
+      },
+      {
+        "type": "launch", "name": "MOZA Cockpit",
+        "via": "scheduledTask", "taskName": "MozaCockpit", "processName": "MOZA Cockpit",
+        "waitForStartSeconds": 20,
+        "closeOnExit": "never",     // FFB base – leave it running
+      },
+      {
+        "type": "launch", "name": "Stream Deck",
+        "path": "C:\\Program Files\\Elgato\\StreamDeck\\StreamDeck.exe",
+        "closeOnExit": "never",
+      },
+    ],
+
+    // Replaces :VoiceAttack / :waitloopVoiceAttack – (re)start VoiceAttack once DCS is up.
+    "startVoiceAttack": [
+      {
+        "type": "launch", "name": "VoiceAttack",
+        "via": "scheduledTask", "taskName": "VoiceAttackv2", "processName": "VoiceAttack",
+        "restartIfRunning": true, "closeMethod": "scheduledTask", "closeTaskName": "KillVoiceAttack",
+        "closeTimeoutSeconds": 30,
+        "waitForStartSeconds": 30,
+        "closeOnExit": "always", // VoiceAttack is killed at start anyway, so close it after
+      },
+    ],
+
+    // Replaces :END window tidying (same order as the .bat; windows that don't exist are skipped).
+    "tidyWindows": [
+      { "type": "wait", "seconds": 15 },
+      { "type": "schtask", "taskName": "MinimiseStreamDeck" },
+      { "type": "schtask", "taskName": "MinimiseMozaCockpit" },
+      { "type": "window", "title": "Varjo Base", "match": "startsWith", "operation": "close" },
+      { "type": "window", "title": "OpenKneeboard", "match": "startsWith", "operation": "minimize" },
+      { "type": "window", "title": "OpenTabletDriver", "match": "startsWith", "operation": "minimize" },
+      { "type": "window", "title": "tobii experience", "match": "exact", "operation": "minimize" },
+      { "type": "window", "title": "tobii game hub", "match": "exact", "operation": "minimize" },
+      { "type": "window", "process": "DCS", "operation": "focus" },
+    ],
+
+    // Varjo headset as default playback + recording device, full volume (needs nircmd on PATH).
+    "varjoAudio": [
+      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Speakers\" 0" },
+      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Speakers\" 1" },
+      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Speakers\" 2" },
+      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Microphone\" 0" },
+      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Microphone\" 1" },
+      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Microphone\" 2" },
+      { "type": "run", "command": "nircmd.exe", "arguments": "setsysvolume 65535 \"Varjo Headset Microphone\"" },
+      { "type": "run", "command": "nircmd.exe", "arguments": "setsysvolume 65535 \"Varjo Headset Speakers\"" },
+    ],
+  },
+
+  // Tried in order; the first whose "when" is true is used by "Fly".
+  "profiles": [
+    {
+      "name": "VR",
+      "description": "Varjo Aero powered on",
+      // :IsVRHeadsetOnTest
+      "when": { "type": "device", "instanceId": "*VID_2F9A&PID_0200*" },
+      "dcsArguments": "",          // e.g. "--force_enable_VR --force_OpenXR" if you don't use autoexec/options for this
+
+      "preFlight": [
+        { "type": "group", "ref": "performanceCleanup" },
+        // Replaces DCS Updater's preset swap: Preset05 → Config\Options.lua
+        { "type": "optionsPreset", "preset": "Preset05", "operation": "apply" },
+        {
+          "type": "launch", "name": "OFXR Bridge", "enabled": false,   // was commented out in the .bat
+          "path": "D:\\Games\\OFXR Bridge\\OFXRBridgeTray.exe",
+        },
+        {
+          "type": "launch", "name": "Varjo Base",
+          "via": "scheduledTask", "taskName": "LaunchVarjoBase", "processName": "VarjoBase",
+          "waitForStartSeconds": 20, "waitAfterSeconds": 10,
+        },
+        { "type": "group", "ref": "companions" },
+        // :SetDefaultsforAudio – only if Varjo Base actually came up
+        { "type": "group", "ref": "varjoAudio", "when": { "type": "process", "name": "VarjoBase" } },
+        { "type": "group", "ref": "stopVoiceAttack" },
+      ],
+
+      "inFlight": [
+        { "type": "group", "ref": "startVoiceAttack" },
+        { "type": "group", "ref": "tidyWindows" },
+      ],
+
+      "postFlight": [
+        // Keep in-game settings changes: Config\Options.lua → Preset05 (backed up first)
+        { "type": "optionsPreset", "preset": "Preset05", "operation": "save" },
+      ],
+    },
+
+    {
+      "name": "Flat",
+      "description": "No headset – Tobii eye tracking",
+      // no "when": fallback profile
+
+      "preFlight": [
+        { "type": "group", "ref": "performanceCleanup" },
+        // :StartTobiiExperience
+        { "type": "schtask", "taskName": "StartTobiiServices" },
+        { "type": "wait", "seconds": 5 },
+        {
+          "type": "launch", "name": "Tobii Experience",
+          "via": "shell", "path": "shell:appsFolder\\TobiiAB.TobiiEyeTrackingPortal_j9ea20k37yd2w!App",
+          "processName": "Tobii.EyeTracking.Portal.WPF",
+        },
+        // :StartTobiiGameHub
+        {
+          "type": "launch", "name": "Tobii Game Hub",
+          "path": "%LOCALAPPDATA%\\TobiiGameHub\\current\\TobiiGameHub.exe",
+        },
+        { "type": "group", "ref": "companions" },
+        { "type": "group", "ref": "stopVoiceAttack" },
+      ],
+
+      "inFlight": [
+        { "type": "group", "ref": "startVoiceAttack" },
+        { "type": "group", "ref": "tidyWindows" },
+      ],
+
+      "postFlight": [],
+    },
+  ],
+}

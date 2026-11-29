@@ -1,0 +1,104 @@
+# Config reference
+
+Keys are camelCase. Enum values are case-insensitive. Paths expand `%ENV%` variables, `{dcsInstall}` and `{savedGames}`.
+
+## Top level
+
+| Key | Meaning |
+|---|---|
+| `dcs` | Where DCS lives and how to launch it |
+| `general` | App behaviour |
+| `groups` | Named action lists, reused with `{ "type": "group", "ref": "name" }` |
+| `profiles` | Tried in order. **Fly** uses the first one whose `when` is true or absent |
+
+### `dcs`
+
+| Key | Default | |
+|---|---|---|
+| `installPath` | `C:\Program Files\Eagle Dynamics\DCS World` | |
+| `executable` | `bin-mt\DCS.exe` | Relative to `installPath` unless absolute |
+| `arguments` | `""` | For example `-w DCS.openbeta` to pick the Saved Games folder |
+| `savedGames` | `%USERPROFILE%\Saved Games\DCS` | Used by `optionsPreset` and `{savedGames}` |
+| `processName` | `DCS` | |
+| `startTimeoutSeconds` | 120 | |
+| `exitGraceSeconds` | 10 | DCS must be gone this long before the flight counts as over |
+
+### `general`
+
+| Key | Default | |
+|---|---|---|
+| `notifications` | true | Tray balloons. Warnings always show |
+| `pluginsFolder` | `%APPDATA%\RampStart\plugins` | DLLs with extra `[RampType]` classes |
+
+### Profile
+
+| Key | |
+|---|---|
+| `name`, `description` | |
+| `when` | Condition, explained below |
+| `dcsArguments` | Appended to `dcs.arguments` |
+| `preFlight`, `inFlight`, `postFlight` | Action lists |
+| `autoRestore` | Default true. If false, undo items are kept for **Restore previous session** |
+
+## Common action keys
+
+Every action takes these keys:
+
+| Key | Default | |
+|---|---|---|
+| `type` | required | |
+| `name` | | Label in logs |
+| `enabled` | true | |
+| `when` | | Run only if the condition is true |
+| `delaySeconds` | 0 | Pause before running |
+| `continueOnError` | true | If false, a failure ends the phase. In preFlight that ends the session, and teardown still runs |
+
+## Actions
+
+### `launch` – start a program
+`path`, `arguments`, `workingDirectory`, `processName` (defaults to the exe name),
+`via`: `direct` | `scheduledTask` (+`taskName`) | `shell` (for `shell:appsFolder\…` targets),
+`window`: `normal` | `minimized` | `hidden`,
+`skipIfRunning` (true), `restartIfRunning`, `waitForStartSeconds`, `waitAfterSeconds`,
+`closeOnExit`: `never` | `ifStarted` | `always`,
+`closeMethod`: `graceful` | `kill` | `scheduledTask` (+`closeTaskName`), `closeTimeoutSeconds` (10), `forceClose`.
+
+### `stop` – stop a program, optionally restoring it later
+`process` or `processes: []`,
+`method`: `graceful` (WM_CLOSE to its windows) | `kill` | `scheduledTask` (+`taskName`),
+`timeoutSeconds` (10), `force` (kill if graceful times out; default false),
+`restore`, `restorePath`, `restoreArguments`, `restoreTaskName`.
+With `restore: true`, the exe path and command line are captured before stopping and used to relaunch it after the flight.
+
+### `run` – run a command
+`command`, `arguments`, `workingDirectory`, `wait` (true), `hidden` (true), `timeoutSeconds` (60), `expectedExitCode`.
+
+### `schtask` – run a scheduled task
+`taskName`.
+
+### `window` – minimise, close, focus, restore or hide windows
+`title`, `match`: `contains` | `exact` | `startsWith` | `regex`, `process`,
+`operation`: `minimize` | `close` | `focus` | `restore` | `hide`, `waitSeconds`.
+
+### `wait`
+`seconds`, or `untilProcess` / `untilWindow` with `timeoutSeconds` (60).
+
+### `service` – needs RampStart to run elevated
+`serviceName`, `state`: `stopped` | `running`, `restore` (true), `timeoutSeconds` (30).
+
+### `optionsPreset`
+`preset` (folder under `Saved Games\…\Config\Presets`) or `presetFile`, `operation`: `apply` | `save`.
+The file being overwritten is backed up to `%LOCALAPPDATA%\RampStart\backups` first. Nothing is copied if the files already match.
+
+### `group`
+`ref`.
+
+## Conditions
+
+| Type | Keys |
+|---|---|
+| `device` | `instanceId`: wildcard against present PnP device IDs, e.g. `*VID_2F9A&PID_0200*` |
+| `process` | `name` |
+| `fileExists` | `path` |
+| `not` | `condition` |
+| `all`, `any` | `conditions: []` |

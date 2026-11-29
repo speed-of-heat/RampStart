@@ -1,0 +1,110 @@
+# RampStart
+
+A Windows tray app that gets the PC ready for a DCS World flight, launches DCS, and puts everything back afterwards.
+
+It replaces the DCS Updater + `DCSUpdater.bat` combination with one config-driven tool:
+
+| Before | RampStart |
+|---|---|
+| DCS Updater swaps the options preset | `optionsPreset` action: **apply** before launch, **save** back after (with backups) |
+| Batch file starts companions | `launch` actions, skipped if already running |
+| Nothing cleans up after DCS exits | Post-flight phase + automatic restore |
+| Hard-coded labels and `goto`s | Profiles, reusable groups and conditions in one JSONC file |
+| Performance-hurting apps stay running | `stop` actions with optional `restore` after the flight |
+
+## How a session runs
+
+```
+Fly ─► pick profile (first whose "when" is true, e.g. Varjo headset present)
+    ─► preFlight   stop background apps · apply options preset · start companions
+    ─► launch DCS  (or attach if it's already running)
+    ─► inFlight    once DCS.exe is up: VoiceAttack, window tidying, focus DCS
+    ─► wait        until DCS has been gone for exitGraceSeconds
+    ─► postFlight  save options back to the preset, anything else you add
+    ─► restore     close companions marked closeOnExit, relaunch what was stopped
+```
+
+Teardown always runs: DCS exits normally, a pre-flight step fails, or you pick **End session now**.
+Everything to undo is written to `%LOCALAPPDATA%\RampStart\session-journal.json` as it happens.
+If the app or PC dies mid-flight, the next start offers **Restore previous session**.
+
+## Using it
+
+* **Tray icon:** grey = idle, amber = pre-flight / launching, green = in flight, blue = restoring.
+  Double-click = Fly.
+* **Menu:** Fly (auto profile) · Fly with profile · Prepare & wait for DCS · End session now ·
+  Restore previous session · Edit / Reload config · Open log · Start with Windows.
+* **Command line**, which talks to the running tray instance (useful for a Stream Deck button):
+
+  ```
+  RampStart.exe --fly [profile]    run a session
+  RampStart.exe --wait [profile]   pre-flight, then wait for DCS to be started some other way
+  RampStart.exe --end              end the current session now
+  RampStart.exe --restore          restore an unfinished session
+  RampStart.exe --validate         check the config
+  RampStart.exe --config <path>    use a specific config file
+  ```
+
+* **Prepare & wait** lets you keep launching from DCS Updater during migration. Point the updater at
+  `RampStart.exe --wait` instead of the .bat, and leave the preset swap to one tool only.
+
+## Config
+
+`rampstart.jsonc` sits next to the exe for a portable install, otherwise in `%APPDATA%\RampStart\`.
+On first run it's created from `samples/rampstart.jsonc`, which is a straight translation of `DCSUpdater.bat` v4.9.5.
+See [docs/config-reference.md](docs/config-reference.md).
+
+The file is JSON with comments and trailing commas. **Unknown keys are errors**, so a typo is reported with its line number instead of being silently ignored.
+
+## Extending
+
+Add a new action or condition type by writing one class:
+
+```csharp
+[RampType("powerPlan")]
+public sealed class PowerPlanAction : ActionBase
+{
+    public string Plan { get; set; } = "";
+    protected override string Summary => $"power plan {Plan}";
+    public override Task ExecuteAsync(ActionContext ctx) { /* ... */ return Task.CompletedTask; }
+    public override IEnumerable<string> Validate(RampConfig cfg)
+    {
+        if (string.IsNullOrWhiteSpace(Plan)) yield return "needs \"plan\"";
+    }
+}
+```
+
+Public settable properties become config keys. You can put the class in `RampStart.Core`, or build it into a separate DLL that references `RampStart.Core` and drop that into `%APPDATA%\RampStart\plugins\`.
+Add something to `ctx.Journal` if the action needs undoing after the flight.
+
+## Build
+
+Requirements: Windows 10/11 and the .NET 8 SDK.
+
+```powershell
+dotnet build -c Release
+dotnet publish src/RampStart.App -c Release -r win-x64 --self-contained false -o publish
+```
+
+## Elevation
+
+RampStart runs unelevated. For anything that needs admin (elevated VoiceAttack, MOZA Cockpit, services), use the scheduled-task approach the .bat already used: `"via": "scheduledTask"` / `"method": "scheduledTask"` / the `schtask` action. A `service` action needs RampStart itself to run elevated.
+
+## Relationship to DCS-PreFlight
+
+[DCS-PreFlight](https://github.com/SYNTAX-DCS/DCS-PreFlight) scans for VRAM/RAM hogs, records flights and suggests settings.
+It has no licence that allows modified redistribution, so RampStart doesn't reuse its code.
+The two tools fit together: add it as a `launch` action if you want its scan or recording alongside.
+
+## Roadmap
+
+- [ ] GUI config editor (profiles/actions list, add/remove/reorder, live validation)
+- [ ] "Scan" view: running processes by RAM/VRAM, one click to add a `stop` rule
+- [ ] Built-in audio default-device action (drop the nircmd dependency)
+- [ ] Power plan / timer resolution / Process Lasso profile actions
+- [ ] Per-session summary: what was stopped, started, restored, and how long it took
+- [ ] JSON schema for editor autocomplete
+
+## Licence
+
+MIT
