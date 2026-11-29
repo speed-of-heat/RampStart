@@ -52,4 +52,14 @@ if (Get-ItemProperty $runKey -Name RampStart -ErrorAction SilentlyContinue) {
 $ver = (Get-Item $exe).VersionInfo.ProductVersion
 Write-Host "Installed RampStart $ver"
 
-if (-not $NoStart) { Start-Process $exe }
+if (-not $NoStart) {
+    $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($elevated) {
+        # Started from an admin shell: launch via Explorer so RampStart (and everything it starts)
+        # runs unelevated. OpenKneeboard and OpenTabletDriver refuse to run elevated.
+        Start-Process explorer.exe -ArgumentList "`"$exe`""
+    } else {
+        Start-Process $exe
+    }
+}

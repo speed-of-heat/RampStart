@@ -76,7 +76,7 @@ internal static class Program
         if (opts.Command == "exit") return 0; // nothing running to exit
 
         Log.Initialise();
-        Log.Info($"RampStart {Application.ProductVersion} starting");
+        Log.Info($"RampStart {Application.ProductVersion} starting{(Environment.IsPrivilegedProcess ? " (ELEVATED)" : "")}");
         Application.Run(new TrayContext(opts));
         return 0;
     }

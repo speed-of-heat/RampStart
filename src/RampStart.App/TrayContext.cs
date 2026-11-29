@@ -47,6 +47,14 @@ internal sealed class TrayContext : ApplicationContext
 
         _ = Task.Run(() => PipeServerLoop(_shutdown.Token));
 
+        if (Environment.IsPrivilegedProcess)
+        {
+            Log.Warn("Running as administrator: every app RampStart launches will be elevated too " +
+                     "(OpenKneeboard and OpenTabletDriver refuse to run that way). Restart RampStart normally.");
+            Balloon("Running as administrator",
+                "Apps RampStart starts will be elevated too, which OpenKneeboard and OpenTabletDriver don't support. Exit and start RampStart normally.", true);
+        }
+
         if (SessionJournal.LoadPending() is { } pending)
             Balloon("Unfinished session",
                 $"{pending.Items.Count} item(s) from the last session weren't restored. Right-click → Restore previous session.", true);
