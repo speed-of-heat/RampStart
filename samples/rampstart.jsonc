@@ -5,7 +5,7 @@
 {
   "dcs": {
     "installPath": "E:\\Games\\Eagle Dynamics\\DCS World Openbeta",
-    "executable": "bin-mt\\DCS.exe",        // relative to installPath
+    "executable": "bin\\DCS.exe",           // relative to installPath; falls back to bin-mt\\ if missing
     "arguments": "-w DCS.openbeta",          // keep Saved Games\DCS.openbeta as the profile folder
     "savedGames": "%USERPROFILE%\\Saved Games\\DCS.openbeta",
     "processName": "DCS",
@@ -117,8 +117,9 @@
 
       "preFlight": [
         { "type": "group", "ref": "performanceCleanup" },
-        // Replaces DCS Updater's preset swap: Preset05 → Config\Options.lua
-        { "type": "optionsPreset", "preset": "Preset05", "operation": "apply" },
+        // Keep Preset05 and Config\Options.lua in sync (newer wins, loser backed up).
+        // Independent of DCS Updater – changes made via either route carry through.
+        { "type": "optionsPreset", "preset": "Preset05", "operation": "sync" },
         {
           "type": "launch", "name": "OFXR Bridge", "enabled": false,   // was commented out in the .bat
           "path": "D:\\Games\\OFXR Bridge\\OFXRBridgeTray.exe",
@@ -140,8 +141,8 @@
       ],
 
       "postFlight": [
-        // Keep in-game settings changes: Config\Options.lua → Preset05 (backed up first)
-        { "type": "optionsPreset", "preset": "Preset05", "operation": "save" },
+        // In-game settings changes flow back into Preset05.
+        { "type": "optionsPreset", "preset": "Preset05", "operation": "sync" },
       ],
     },
 

@@ -125,11 +125,33 @@ public sealed class SessionRunner
     private static void LaunchDcs(ActionContext ctx)
     {
         var d = ctx.Config.Dcs;
-        var exe = ctx.Expand(Path.IsPathRooted(d.Executable) ? d.Executable : Path.Combine(d.InstallPath, d.Executable));
-        if (!File.Exists(exe)) throw new FileNotFoundException($"DCS executable not found: {exe}");
+        var exe = ResolveDcsExecutable(ctx);
         var args = $"{ctx.Expand(d.Arguments)} {ctx.Expand(ctx.Profile.DcsArguments)}".Trim();
         Log.Info($"Launching DCS: \"{exe}\" {args}");
         ProcessHelper.Start(exe, args, Path.GetDirectoryName(exe), ProcessWindowStyle.Normal)?.Dispose();
+    }
+
+    /// <summary>Configured exe, else its bin\ ↔ bin-mt\ sibling.</summary>
+    public static string ResolveDcsExecutable(ActionContext ctx)
+    {
+        var d = ctx.Config.Dcs;
+        var exe = ctx.Expand(Path.IsPathRooted(d.Executable) ? d.Executable : Path.Combine(d.InstallPath, d.Executable));
+        if (File.Exists(exe)) return exe;
+
+        var dir = Path.GetDirectoryName(exe)!;
+        var folder = Path.GetFileName(dir);
+        string? alt = folder.Equals("bin", StringComparison.OrdinalIgnoreCase) ? "bin-mt"
+            : folder.Equals("bin-mt", StringComparison.OrdinalIgnoreCase) ? "bin" : null;
+        if (alt != null)
+        {
+            var altExe = Path.Combine(Path.GetDirectoryName(dir)!, alt, Path.GetFileName(exe));
+            if (File.Exists(altExe))
+            {
+                Log.Warn($"{exe} not found; using {altExe}. Update dcs.executable to silence this.");
+                return altExe;
+            }
+        }
+        throw new FileNotFoundException($"DCS executable not found: {exe}");
     }
 
     private static async Task WaitForDcsExitAsync(RampConfig cfg, CancellationToken ct)

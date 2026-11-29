@@ -6,7 +6,7 @@ It replaces the DCS Updater + `DCSUpdater.bat` combination with one config-drive
 
 | Before | RampStart |
 |---|---|
-| DCS Updater swaps the options preset | `optionsPreset` action: **apply** before launch, **save** back after (with backups) |
+| DCS Updater swaps the options preset | `optionsPreset` **sync** before and after each flight: the newer file wins, and the other is backed up first |
 | Batch file starts companions | `launch` actions, skipped if already running |
 | Nothing cleans up after DCS exits | Post-flight phase + automatic restore |
 | Hard-coded labels and `goto`s | Profiles, reusable groups and conditions in one JSONC file |
@@ -46,7 +46,8 @@ If the app or PC dies mid-flight, the next start offers **Restore previous sessi
   ```
 
 * **Prepare & wait** lets you keep launching from DCS Updater during migration. Point the updater at
-  `RampStart.exe --wait` instead of the .bat, and leave the preset swap to one tool only.
+  `RampStart.exe --wait` instead of the .bat. Preset sync is newest-wins, so it copes with the updater
+  touching `Options.lua` too.
 
 ## Config
 

@@ -3,14 +3,16 @@ using RampStart.Core.Engine;
 
 namespace RampStart.Core.Actions;
 
-public enum PresetOperation { Apply, Save }
+public enum PresetOperation { Sync, Apply, Save }
 
 /// <summary>
-/// Replaces DCS Updater's options-preset swapping.
-/// apply: copy the preset's Options.lua over Saved Games\...\Config\Options.lua (before launch).
-/// save:  copy the live Config\Options.lua back into the preset (after the flight), so in-game
-///        changes aren't lost or silently overwritten next time.
-/// Every overwrite is backed up to %LOCALAPPDATA%\RampStart\backups first.
+/// Keeps an options preset and the live Saved Games\...\Config\Options.lua in step, independently of
+/// DCS Updater.
+///   sync  (default): whichever file is newer wins. Use it in preFlight and postFlight, so changes made in
+///                    game, by DCS Updater, or by editing the preset all carry through.
+///   apply: preset → live, always.
+///   save:  live → preset, always.
+/// Whatever is overwritten is backed up to %LOCALAPPDATA%\RampStart\backups first.
 /// </summary>
 [RampType("optionsPreset")]
 public sealed class OptionsPresetAction : ActionBase
@@ -19,7 +21,7 @@ public sealed class OptionsPresetAction : ActionBase
     public string? Preset { get; set; }
     /// <summary>Full path to the preset Options.lua, if it isn't under Config\Presets\&lt;preset&gt;.</summary>
     public string? PresetFile { get; set; }
-    public PresetOperation Operation { get; set; } = PresetOperation.Apply;
+    public PresetOperation Operation { get; set; } = PresetOperation.Sync;
 
     protected override string Summary => $"{Operation.ToString().ToLowerInvariant()} options preset {Preset ?? PresetFile}";
 
@@ -30,19 +32,45 @@ public sealed class OptionsPresetAction : ActionBase
             ? ctx.Expand(PresetFile)
             : Path.Combine(ctx.SavedGamesPath, "Config", "Presets", Preset!, "Options.lua");
 
-        var (src, dst) = Operation == PresetOperation.Apply ? (preset, live) : (live, preset);
-        if (!File.Exists(src)) throw new FileNotFoundException($"Not found: {src}");
+        var liveExists = File.Exists(live);
+        var presetExists = File.Exists(preset);
+        if (!liveExists && !presetExists)
+            throw new FileNotFoundException($"Neither {live} nor {preset} exists");
 
-        if (File.Exists(dst) && FilesEqual(src, dst))
+        if (liveExists && presetExists && FilesEqual(live, preset))
         {
-            Log.Info("    already in sync");
+            Log.Info("    preset and live options already in sync");
             return Task.CompletedTask;
+        }
+
+        string src, dst;
+        switch (Operation)
+        {
+            case PresetOperation.Apply:
+                if (!presetExists) throw new FileNotFoundException($"Not found: {preset}");
+                (src, dst) = (preset, live);
+                break;
+            case PresetOperation.Save:
+                if (!liveExists) throw new FileNotFoundException($"Not found: {live}");
+                (src, dst) = (live, preset);
+                break;
+            default: // Sync
+                if (!presetExists) (src, dst) = (live, preset);
+                else if (!liveExists) (src, dst) = (preset, live);
+                else
+                {
+                    var liveTime = File.GetLastWriteTimeUtc(live);
+                    var presetTime = File.GetLastWriteTimeUtc(preset);
+                    (src, dst) = liveTime >= presetTime ? (live, preset) : (preset, live);
+                    Log.Info($"    live {liveTime.ToLocalTime():g}, preset {presetTime.ToLocalTime():g} → newer is {(src == live ? "live" : "preset")}");
+                }
+                break;
         }
 
         if (File.Exists(dst))
         {
             Directory.CreateDirectory(AppPaths.BackupDirectory);
-            var tag = Operation == PresetOperation.Apply ? "live" : (Preset ?? "preset");
+            var tag = dst == live ? "live" : (Preset ?? "preset");
             var backup = Path.Combine(AppPaths.BackupDirectory, $"Options-{tag}-{DateTime.Now:yyyyMMdd-HHmmss}.lua");
             File.Copy(dst, backup, overwrite: true);
             Log.Debug($"    backed up {dst} → {backup}");
@@ -55,9 +83,7 @@ public sealed class OptionsPresetAction : ActionBase
 
     private static bool FilesEqual(string a, string b)
     {
-        var fa = new FileInfo(a);
-        var fb = new FileInfo(b);
-        if (fa.Length != fb.Length) return false;
+        if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
         return File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
     }
 

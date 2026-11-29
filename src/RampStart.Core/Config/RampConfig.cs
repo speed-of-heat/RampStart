@@ -24,8 +24,11 @@ public sealed class RampConfig
 public sealed class DcsSettings
 {
     public string InstallPath { get; set; } = @"C:\Program Files\Eagle Dynamics\DCS World";
-    /// <summary>Relative to InstallPath unless rooted.</summary>
-    public string Executable { get; set; } = @"bin-mt\DCS.exe";
+    /// <summary>
+    /// Relative to InstallPath unless rooted. If it doesn't exist, the bin\ ↔ bin-mt\ equivalent
+    /// is tried, so the config survives ED retiring bin-mt.
+    /// </summary>
+    public string Executable { get; set; } = @"bin\DCS.exe";
     public string Arguments { get; set; } = "";
     public string SavedGames { get; set; } = @"%USERPROFILE%\Saved Games\DCS";
     public string ProcessName { get; set; } = "DCS";

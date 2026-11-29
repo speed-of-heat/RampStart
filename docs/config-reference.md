@@ -16,7 +16,7 @@ Keys are camelCase. Enum values are case-insensitive. Paths expand `%ENV%` varia
 | Key | Default | |
 |---|---|---|
 | `installPath` | `C:\Program Files\Eagle Dynamics\DCS World` | |
-| `executable` | `bin-mt\DCS.exe` | Relative to `installPath` unless absolute |
+| `executable` | `bin\DCS.exe` | Relative to `installPath` unless absolute. If missing, the `bin\` ↔ `bin-mt\` equivalent is tried |
 | `arguments` | `""` | For example `-w DCS.openbeta` to pick the Saved Games folder |
 | `savedGames` | `%USERPROFILE%\Saved Games\DCS` | Used by `optionsPreset` and `{savedGames}` |
 | `processName` | `DCS` | |
@@ -87,7 +87,9 @@ With `restore: true`, the exe path and command line are captured before stopping
 `serviceName`, `state`: `stopped` | `running`, `restore` (true), `timeoutSeconds` (30).
 
 ### `optionsPreset`
-`preset` (folder under `Saved Games\…\Config\Presets`) or `presetFile`, `operation`: `apply` | `save`.
+`preset` (folder under `Saved Games\…\Config\Presets`) or `presetFile`,
+`operation`: `sync` (default: the newer file wins) | `apply` (preset → live) | `save` (live → preset).
+Use `sync` in both preFlight and postFlight so changes made in game, via DCS Updater or in the preset file all carry through.
 The file being overwritten is backed up to `%LOCALAPPDATA%\RampStart\backups` first. Nothing is copied if the files already match.
 
 ### `group`
