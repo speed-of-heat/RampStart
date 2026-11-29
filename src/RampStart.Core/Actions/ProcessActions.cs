@@ -282,8 +282,26 @@ public sealed class RunAction : ActionBase
 public sealed class ScheduledTaskAction : ActionBase
 {
     public string TaskName { get; set; } = "";
+    /// <summary>
+    /// Task to run after the flight to reverse this one (e.g. StopTobiiServices after StartTobiiServices).
+    /// Recorded in the session journal, so it also runs on "Restore previous session" after a crash.
+    /// </summary>
+    public string? UndoTaskName { get; set; }
+
     protected override string Summary => $"scheduled task \"{TaskName}\"";
-    public override Task ExecuteAsync(ActionContext ctx) => ProcessHelper.RunScheduledTaskAsync(TaskName, ctx.Token);
+
+    public override async Task ExecuteAsync(ActionContext ctx)
+    {
+        if (!string.IsNullOrWhiteSpace(UndoTaskName))
+            ctx.Journal.Add(new RestoreItem
+            {
+                Kind = RestoreKind.RunScheduledTask,
+                Label = $"scheduled task \"{UndoTaskName}\"",
+                TaskName = UndoTaskName,
+            });
+        await ProcessHelper.RunScheduledTaskAsync(TaskName, ctx.Token);
+    }
+
     public override IEnumerable<string> Validate(RampConfig cfg)
     {
         if (string.IsNullOrWhiteSpace(TaskName)) yield return "needs \"taskName\"";

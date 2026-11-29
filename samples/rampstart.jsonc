@@ -159,17 +159,19 @@
         { "type": "group", "ref": "performanceCleanup" },
         { "type": "optionsPreset", "preset": "preset-flat", "operation": "sync" },
         // :StartTobiiExperience
-        { "type": "schtask", "taskName": "StartTobiiServices" },
+        { "type": "schtask", "taskName": "StartTobiiServices", "undoTaskName": "StopTobiiServices" },
         { "type": "wait", "seconds": 5 },
         {
           "type": "launch", "name": "Tobii Experience",
           "via": "shell", "path": "shell:appsFolder\\TobiiAB.TobiiEyeTrackingPortal_j9ea20k37yd2w!App",
           "processName": "Tobii.EyeTracking.Portal.WPF",
+          "closeOnExit": "ifStarted",
         },
         // :StartTobiiGameHub
         {
           "type": "launch", "name": "Tobii Game Hub",
           "path": "%LOCALAPPDATA%\\TobiiGameHub\\current\\TobiiGameHub.exe",
+          "closeOnExit": "ifStarted",
         },
         { "type": "group", "ref": "companions" },
         { "type": "group", "ref": "stopVoiceAttack" },

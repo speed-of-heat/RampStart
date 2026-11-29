@@ -75,7 +75,7 @@ With `restore: true`, the exe path and command line are captured before stopping
 `undoCommand` / `undoArguments`: what to run after the flight to reverse it. This is recorded for the restore step, so it also runs after a crash. `undoCommand` defaults to `command`.
 
 ### `schtask` – run a scheduled task
-`taskName`.
+`taskName`, `undoTaskName`: a task to run after the flight to reverse it. This is recorded for the restore step, so it also runs after a crash.
 
 ### `window` – minimise, close, focus, restore or hide windows
 `title`, `match`: `contains` | `exact` | `startsWith` | `regex`, `process`,
