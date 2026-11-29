@@ -93,7 +93,7 @@
       { "type": "window", "title": "OpenTabletDriver", "match": "startsWith", "operation": "minimize" },
       { "type": "window", "title": "tobii experience", "match": "exact", "operation": "minimize" },
       { "type": "window", "title": "tobii game hub", "match": "exact", "operation": "minimize" },
-      { "type": "window", "process": "DCS", "operation": "focus" },
+      { "type": "window", "process": "DCS", "operation": "focus", "waitSeconds": 60 },
     ],
 
     // Varjo headset as default playback + recording device, full volume (needs nircmd on PATH).
@@ -165,13 +165,15 @@
           "type": "launch", "name": "Tobii Experience",
           "via": "shell", "path": "shell:appsFolder\\TobiiAB.TobiiEyeTrackingPortal_j9ea20k37yd2w!App",
           "processName": "Tobii.EyeTracking.Portal.WPF",
-          "closeOnExit": "ifStarted",
+          // "always": it's often left running from earlier, and it holds the eye tracker
+          "closeOnExit": "always", "forceClose": true,
         },
         // :StartTobiiGameHub
         {
           "type": "launch", "name": "Tobii Game Hub",
           "path": "%LOCALAPPDATA%\\TobiiGameHub\\current\\TobiiGameHub.exe",
-          "closeOnExit": "ifStarted",
+          // ignores WM_CLOSE (tray app), so kill it if it hasn't gone after 10s
+          "closeOnExit": "always", "forceClose": true,
         },
         { "type": "group", "ref": "companions" },
         { "type": "group", "ref": "stopVoiceAttack" },
