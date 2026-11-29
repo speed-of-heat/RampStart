@@ -10,7 +10,8 @@ public enum PresetOperation { Sync, Apply, Save }
 /// DCS Updater.
 ///   sync  (default): if the live file came from this preset, whichever is newer wins, so changes made in
 ///                    game or by editing the preset carry through. If it came from a different preset
-///                    (another profile), the preset is applied, so settings never bleed between presets.
+///                    (another profile) or its source is unknown, the preset is applied, so settings
+///                    never bleed between presets.
 ///                    Use it in preFlight and postFlight.
 ///   apply: preset → live, always.
 ///   save:  live → preset, always.
@@ -63,7 +64,12 @@ public sealed class OptionsPresetAction : ActionBase
             default: // Sync
                 if (!presetExists) (src, dst) = (live, preset);
                 else if (!liveExists) (src, dst) = (preset, live);
-                else if (owner != null && !string.Equals(owner, key, StringComparison.OrdinalIgnoreCase))
+                else if (owner is null)
+                {
+                    Log.Info("    live options' source preset unknown → applying this preset");
+                    (src, dst) = (preset, live);
+                }
+                else if (!string.Equals(owner, key, StringComparison.OrdinalIgnoreCase))
                 {
                     Log.Info($"    live options belong to {owner} → applying this preset");
                     (src, dst) = (preset, live);
