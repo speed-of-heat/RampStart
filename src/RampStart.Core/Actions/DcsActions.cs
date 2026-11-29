@@ -8,8 +8,10 @@ public enum PresetOperation { Sync, Apply, Save }
 /// <summary>
 /// Keeps an options preset and the live Saved Games\...\Config\Options.lua in step, independently of
 /// DCS Updater.
-///   sync  (default): whichever file is newer wins. Use it in preFlight and postFlight, so changes made in
-///                    game, by DCS Updater, or by editing the preset all carry through.
+///   sync  (default): if the live file came from this preset, whichever is newer wins, so changes made in
+///                    game or by editing the preset carry through. If it came from a different preset
+///                    (another profile), the preset is applied, so settings never bleed between presets.
+///                    Use it in preFlight and postFlight.
 ///   apply: preset → live, always.
 ///   save:  live → preset, always.
 /// Whatever is overwritten is backed up to %LOCALAPPDATA%\RampStart\backups first.
@@ -37,9 +39,13 @@ public sealed class OptionsPresetAction : ActionBase
         if (!liveExists && !presetExists)
             throw new FileNotFoundException($"Neither {live} nor {preset} exists");
 
+        var owner = LiveOwner.Get(live);
+        var key = Path.GetFullPath(preset);
+
         if (liveExists && presetExists && FilesEqual(live, preset))
         {
             Log.Info("    preset and live options already in sync");
+            LiveOwner.Set(live, key);
             return Task.CompletedTask;
         }
 
@@ -57,6 +63,11 @@ public sealed class OptionsPresetAction : ActionBase
             default: // Sync
                 if (!presetExists) (src, dst) = (live, preset);
                 else if (!liveExists) (src, dst) = (preset, live);
+                else if (owner != null && !string.Equals(owner, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    Log.Info($"    live options belong to {owner} → applying this preset");
+                    (src, dst) = (preset, live);
+                }
                 else
                 {
                     var liveTime = File.GetLastWriteTimeUtc(live);
@@ -78,6 +89,7 @@ public sealed class OptionsPresetAction : ActionBase
         Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
         File.Copy(src, dst, overwrite: true);
         Log.Info($"    {src} → {dst}");
+        LiveOwner.Set(live, key);
         return Task.CompletedTask;
     }
 
@@ -91,5 +103,37 @@ public sealed class OptionsPresetAction : ActionBase
     {
         if (string.IsNullOrWhiteSpace(Preset) && string.IsNullOrWhiteSpace(PresetFile))
             yield return "needs \"preset\" or \"presetFile\"";
+    }
+}
+
+/// <summary>
+/// Remembers which preset file the live Options.lua was last synced with, per live file.
+/// Stored in %LOCALAPPDATA%\RampStart\options-owner.json.
+/// </summary>
+internal static class LiveOwner
+{
+    private static string StateFile => Path.Combine(AppPaths.DataDirectory, "options-owner.json");
+
+    private static Dictionary<string, string> Load()
+    {
+        try
+        {
+            if (File.Exists(StateFile))
+                return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(StateFile))
+                       is { } d ? new Dictionary<string, string>(d, StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) { Log.Warn($"    could not read {StateFile}: {ex.Message}"); }
+        return new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public static string? Get(string live) =>
+        Load().TryGetValue(Path.GetFullPath(live), out var v) ? v : null;
+
+    public static void Set(string live, string preset)
+    {
+        var d = Load();
+        d[Path.GetFullPath(live)] = preset;
+        Directory.CreateDirectory(AppPaths.DataDirectory);
+        File.WriteAllText(StateFile, System.Text.Json.JsonSerializer.Serialize(d));
     }
 }

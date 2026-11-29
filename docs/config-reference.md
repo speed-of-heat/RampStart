@@ -88,7 +88,8 @@ With `restore: true`, the exe path and command line are captured before stopping
 
 ### `optionsPreset`
 `preset` (folder under `Saved Games\…\Config\Presets`) or `presetFile`,
-`operation`: `sync` (default: the newer file wins) | `apply` (preset → live) | `save` (live → preset).
+`operation`: `sync` (default) | `apply` (preset → live) | `save` (live → preset).
+`sync` remembers which preset the live file came from. Against the same preset the newer file wins. If the live file came from a different preset, this preset is applied, so profiles with different presets never overwrite each other.
 Use `sync` in both preFlight and postFlight so changes made in game, via DCS Updater or in the preset file all carry through.
 The file being overwritten is backed up to `%LOCALAPPDATA%\RampStart\backups` first. Nothing is copied if the files already match.
 
