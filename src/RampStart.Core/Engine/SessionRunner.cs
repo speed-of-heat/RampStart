@@ -24,7 +24,7 @@ public sealed class SessionRunner
     /// <summary>(title, message, isError)</summary>
     public event Action<string, string, bool>? Notify;
 
-    public static Profile SelectProfile(RampConfig cfg, string? name)
+    public static Profile SelectProfile(RampConfig cfg, string? name, bool quiet = false)
     {
         if (!string.IsNullOrWhiteSpace(name))
             return cfg.Profiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
@@ -35,7 +35,7 @@ public sealed class SessionRunner
             if (p.When is null) return p;
             if (p.When.Evaluate())
             {
-                Log.Info($"Profile \"{p.Name}\" selected ({p.When.Describe()})");
+                if (!quiet) Log.Info($"Profile \"{p.Name}\" selected ({p.When.Describe()})");
                 return p;
             }
         }

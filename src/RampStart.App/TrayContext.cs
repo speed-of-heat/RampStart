@@ -139,7 +139,7 @@ internal sealed class TrayContext : ApplicationContext
         else if (_config != null)
         {
             string auto;
-            try { auto = SessionRunner.SelectProfile(_config, null).Name; }
+            try { auto = SessionRunner.SelectProfile(_config, null, quiet: true).Name; }
             catch { auto = "no match"; }
 
             var fly = new ToolStripMenuItem($"Fly  ({auto})", null, (_, _) => StartSession(null, true))

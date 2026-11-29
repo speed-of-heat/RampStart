@@ -23,9 +23,7 @@ public sealed class DevicePresentCondition : Condition
     public override bool Evaluate()
     {
         var ids = DeviceHelper.GetPresentDeviceIds();
-        var hit = ids.Any(id => Wildcard.IsMatch(id, InstanceId));
-        Log.Debug($"Device {InstanceId}: {(hit ? "present" : "absent")} ({ids.Count} devices scanned)");
-        return hit;
+        return ids.Any(id => Wildcard.IsMatch(id, InstanceId));
     }
 
     public override string Describe() => $"device {InstanceId} present";
