@@ -24,9 +24,9 @@
     // All disabled until you choose which ones you actually want.
     "performanceCleanup": [
       {
-        "type": "run", "name": "OneDrive off (both accounts)",
+        "type": "run", "name": "OneDrive off (both accounts)",   // per-machine install; per-user is %LOCALAPPDATA%\\Microsoft\\OneDrive
         "when": { "type": "process", "name": "OneDrive" },
-        "command": "%LOCALAPPDATA%\\Microsoft\\OneDrive\\OneDrive.exe", "arguments": "/shutdown",
+        "command": "C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe", "arguments": "/shutdown",
       },
       {
         "type": "stop", "name": "Example: browser", "enabled": false,
@@ -148,7 +148,7 @@
         { "type": "optionsPreset", "preset": "preset-vr", "operation": "sync" },   // Config\Presets\preset-vr\Options.lua
         {
           "type": "run", "name": "OneDrive back on",
-          "command": "%LOCALAPPDATA%\\Microsoft\\OneDrive\\OneDrive.exe", "arguments": "/background", "wait": false,
+          "command": "C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe", "arguments": "/background", "wait": false,
         },
       ],
     },
@@ -187,7 +187,7 @@
         { "type": "optionsPreset", "preset": "preset-flat", "operation": "sync" },
         {
           "type": "run", "name": "OneDrive back on",
-          "command": "%LOCALAPPDATA%\\Microsoft\\OneDrive\\OneDrive.exe", "arguments": "/background", "wait": false,
+          "command": "C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe", "arguments": "/background", "wait": false,
         },
       ],
     },
