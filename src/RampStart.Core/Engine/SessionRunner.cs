@@ -222,6 +222,10 @@ public sealed class SessionRunner
                 await ProcessHelper.RunScheduledTaskAsync(item.TaskName!, ct);
                 break;
 
+            case RestoreKind.RunCommand:
+                ProcessHelper.Start(item.Path!, item.Arguments, null, ProcessWindowStyle.Hidden)?.Dispose();
+                break;
+
             case RestoreKind.StartService:
             case RestoreKind.StopService:
                 await Task.Run(() =>

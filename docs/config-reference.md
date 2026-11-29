@@ -71,7 +71,8 @@ Every action takes these keys:
 With `restore: true`, the exe path and command line are captured before stopping and used to relaunch it after the flight.
 
 ### `run` – run a command
-`command`, `arguments`, `workingDirectory`, `wait` (true), `hidden` (true), `timeoutSeconds` (60), `expectedExitCode`.
+`command`, `arguments`, `workingDirectory`, `wait` (true), `hidden` (true), `timeoutSeconds` (60), `expectedExitCode`,
+`undoCommand` / `undoArguments`: what to run after the flight to reverse it. This is recorded for the restore step, so it also runs after a crash. `undoCommand` defaults to `command`.
 
 ### `schtask` – run a scheduled task
 `taskName`.

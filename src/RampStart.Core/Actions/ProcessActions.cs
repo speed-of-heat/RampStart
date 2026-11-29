@@ -221,6 +221,14 @@ public sealed class RunAction : ActionBase
     /// <summary>If set, any other exit code is treated as a failure.</summary>
     public int? ExpectedExitCode { get; set; }
 
+    /// <summary>
+    /// Command to run after the flight to undo this one (e.g. OneDrive /background after /shutdown).
+    /// Recorded in the session journal, so it also runs on "Restore previous session" after a crash.
+    /// Defaults to <see cref="Command"/> if only undoArguments is given.
+    /// </summary>
+    public string? UndoCommand { get; set; }
+    public string? UndoArguments { get; set; }
+
     protected override string Summary => $"run {Command} {Arguments}".TrimEnd();
 
     public override async Task ExecuteAsync(ActionContext ctx)
@@ -228,6 +236,16 @@ public sealed class RunAction : ActionBase
         var cmd = ctx.Expand(Command);
         var args = ctx.Expand(Arguments);
         var wd = ctx.Expand(WorkingDirectory);
+
+        // Queue the undo before running, so a crash part-way through still restores it.
+        if (UndoCommand != null || UndoArguments != null)
+            ctx.Journal.Add(new RestoreItem
+            {
+                Kind = RestoreKind.RunCommand,
+                Label = $"undo {DisplayName}",
+                Path = ctx.Expand(UndoCommand ?? Command),
+                Arguments = ctx.Expand(UndoArguments),
+            });
 
         if (Hidden && Wait)
         {

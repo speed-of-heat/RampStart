@@ -27,6 +27,7 @@
         "type": "run", "name": "OneDrive off (both accounts)",   // per-machine install; per-user is %LOCALAPPDATA%\\Microsoft\\OneDrive
         "when": { "type": "process", "name": "OneDrive" },
         "command": "C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe", "arguments": "/shutdown",
+        "undoArguments": "/background",   // restarts OneDrive after the flight, or after a crash via Restore
       },
       {
         "type": "stop", "name": "Example: browser", "enabled": false,
@@ -146,10 +147,6 @@
       "postFlight": [
         // In-game settings changes flow back into Preset05.
         { "type": "optionsPreset", "preset": "preset-vr", "operation": "sync" },   // Config\Presets\preset-vr\Options.lua
-        {
-          "type": "run", "name": "OneDrive back on",
-          "command": "C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe", "arguments": "/background", "wait": false,
-        },
       ],
     },
 
@@ -185,10 +182,6 @@
 
       "postFlight": [
         { "type": "optionsPreset", "preset": "preset-flat", "operation": "sync" },
-        {
-          "type": "run", "name": "OneDrive back on",
-          "command": "C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe", "arguments": "/background", "wait": false,
-        },
       ],
     },
   ],

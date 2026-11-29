@@ -4,7 +4,7 @@ using RampStart.Core.Actions;
 
 namespace RampStart.Core.Engine;
 
-public enum RestoreKind { Relaunch, RunScheduledTask, StartService, StopService, CloseCompanion }
+public enum RestoreKind { Relaunch, RunScheduledTask, StartService, StopService, CloseCompanion, RunCommand }
 
 /// <summary>One thing to undo after the flight.</summary>
 public sealed class RestoreItem
@@ -48,7 +48,9 @@ public sealed class SessionJournal
             if (Items.Any(i => i.Kind == item.Kind
                                && string.Equals(i.ProcessName, item.ProcessName, StringComparison.OrdinalIgnoreCase)
                                && string.Equals(i.ServiceName, item.ServiceName, StringComparison.OrdinalIgnoreCase)
-                               && string.Equals(i.TaskName, item.TaskName, StringComparison.OrdinalIgnoreCase)))
+                               && string.Equals(i.TaskName, item.TaskName, StringComparison.OrdinalIgnoreCase)
+                               && string.Equals(i.Path, item.Path, StringComparison.OrdinalIgnoreCase)
+                               && string.Equals(i.Arguments, item.Arguments, StringComparison.Ordinal)))
                 return;
             Items.Add(item);
             Save();
