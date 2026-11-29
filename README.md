@@ -78,14 +78,18 @@ public sealed class PowerPlanAction : ActionBase
 Public settable properties become config keys. You can put the class in `RampStart.Core`, or build it into a separate DLL that references `RampStart.Core` and drop that into `%APPDATA%\RampStart\plugins\`.
 Add something to `ctx.Journal` if the action needs undoing after the flight.
 
-## Build
+## Build and install
 
-Requirements: Windows 10/11 and the .NET 8 SDK.
+Requirements: Windows 10/11 and the .NET 8 SDK (or newer; the app rolls forward).
 
 ```powershell
-dotnet build -c Release
-dotnet publish src/RampStart.App -c Release -r win-x64 --self-contained false -o publish
+git pull
+.\scripts\Publish-RampStart.ps1
 ```
+
+This builds a single `RampStart.exe` into `%LOCALAPPDATA%\Programs\RampStart`, stopping and restarting a running copy first. It won't stop a running session. It also keeps **Start with Windows** pointing at the installed exe. Re-run it to update. Config and logs live elsewhere and are left alone.
+
+For a plain development build, run `dotnet build -c Release`.
 
 ## Elevation
 

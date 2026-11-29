@@ -64,6 +64,14 @@ internal sealed class TrayContext : ApplicationContext
             case "wait": StartSession(profile, launchDcs: false); break;
             case "end": _runner.EndSession(); break;
             case "restore": RestorePrevious(); break;
+            case "exit":
+                if (_runner.IsBusy)
+                {
+                    Log.Warn("--exit refused: a session is running");
+                    Balloon("Exit refused", "A session is running. End it first.", true);
+                }
+                else ExitApp();
+                break;
         }
     }
 

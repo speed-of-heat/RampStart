@@ -12,6 +12,7 @@ internal sealed record StartupOptions(string? Command, string? Profile, string? 
     /// RampStart.exe --wait [profile] pre-flight, then wait for DCS to be started elsewhere
     /// RampStart.exe --end           end the current session (post-flight + restore now)
     /// RampStart.exe --restore       restore a previous unfinished session
+    /// RampStart.exe --exit          close the tray app (refused while a session is running)
     /// RampStart.exe --validate      check the config and report
     /// RampStart.exe --config path   use a specific config file
     /// </summary>
@@ -29,6 +30,7 @@ internal sealed record StartupOptions(string? Command, string? Profile, string? 
                 case "--wait": cmd = "wait"; profile = Next(); break;
                 case "--end": cmd = "end"; break;
                 case "--restore": cmd = "restore"; break;
+                case "--exit": cmd = "exit"; break;
                 case "--validate": validate = true; break;
                 case "--config": config = Next(); break;
             }
@@ -71,6 +73,7 @@ internal static class Program
         using var mutex = new Mutex(true, MutexName, out var isFirst);
         if (!isFirst)
             return SendToRunningInstance(opts.ToPipeMessage()) ? 0 : 1;
+        if (opts.Command == "exit") return 0; // nothing running to exit
 
         Log.Initialise();
         Log.Info($"RampStart {Application.ProductVersion} starting");
