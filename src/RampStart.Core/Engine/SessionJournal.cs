@@ -19,6 +19,8 @@ public sealed class RestoreItem
     public CloseMethod CloseMethod { get; set; } = CloseMethod.Graceful;
     public int TimeoutSeconds { get; set; } = 10;
     public bool Force { get; set; }
+    /// <summary>How a relaunched app should come back.</summary>
+    public StartWindow Window { get; set; } = StartWindow.Minimized;
 }
 
 /// <summary>

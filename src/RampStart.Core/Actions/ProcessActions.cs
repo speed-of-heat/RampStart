@@ -148,6 +148,11 @@ public sealed class StopAction : ActionBase
     public string? RestoreArguments { get; set; }
     /// <summary>Restore by running this scheduled task instead of relaunching the exe.</summary>
     public string? RestoreTaskName { get; set; }
+    /// <summary>
+    /// How the relaunched app comes back: minimized (default), hidden (tray apps such as Command Palette)
+    /// or normal. Enforced on the app's window too, since some apps ignore the start-up window style.
+    /// </summary>
+    public StartWindow RestoreWindow { get; set; } = StartWindow.Minimized;
 
     [System.Text.Json.Serialization.JsonIgnore]
     public IEnumerable<string> ProcessNames => AllNames;
@@ -203,6 +208,7 @@ public sealed class StopAction : ActionBase
                 Kind = RestoreKind.Relaunch, Label = $"relaunch {name}",
                 ProcessName = name, Path = path,
                 Arguments = RestoreArguments != null ? ctx.Expand(RestoreArguments) : captured.FirstOrDefault()?.Arguments,
+                Window = RestoreWindow,
             });
         }
     }

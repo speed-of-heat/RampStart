@@ -218,7 +218,16 @@ public sealed class SessionRunner
 
             case RestoreKind.Relaunch:
                 if (item.ProcessName != null && ProcessHelper.IsRunning(item.ProcessName)) break;
-                ProcessHelper.Start(item.Path!, item.Arguments, null, ProcessWindowStyle.Normal)?.Dispose();
+                Log.Info($"    \"{item.Path}\" {item.Arguments} (window: {item.Window.ToString().ToLowerInvariant()})");
+                var style = item.Window switch
+                {
+                    StartWindow.Hidden => ProcessWindowStyle.Hidden,
+                    StartWindow.Minimized => ProcessWindowStyle.Minimized,
+                    _ => ProcessWindowStyle.Normal,
+                };
+                ProcessHelper.Start(item.Path!, item.Arguments, null, style)?.Dispose();
+                if (item.Window != StartWindow.Normal && item.ProcessName != null)
+                    _ = EnforceWindowStateAsync(item.ProcessName, item.Window); // don't hold up the rest of the restore
                 break;
 
             case RestoreKind.RunScheduledTask:
@@ -243,6 +252,30 @@ public sealed class SessionRunner
                 });
                 break;
         }
+    }
+
+    /// <summary>
+    /// Some apps (WinUI 3, Electron) ignore the start-up window style, so watch for the app's window
+    /// for a while and minimise/hide it directly. Apps that start in the tray never show one: nothing to do.
+    /// </summary>
+    private static async Task EnforceWindowStateAsync(string processName, StartWindow state)
+    {
+        try
+        {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+            var handled = new HashSet<IntPtr>();
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(500);
+                foreach (var w in WindowHelper.Find(null, TitleMatch.Contains, processName))
+                {
+                    if (!handled.Add(w.Handle)) continue;
+                    if (state == StartWindow.Hidden) WindowHelper.Hide(w.Handle); else WindowHelper.Minimise(w.Handle);
+                    Log.Debug($"    {(state == StartWindow.Hidden ? "hid" : "minimised")} \"{w.Title}\" ({processName})");
+                }
+            }
+        }
+        catch (Exception ex) { Log.Debug($"    window enforcement for {processName}: {ex.Message}"); }
     }
 
     private void SetState(SessionState s)

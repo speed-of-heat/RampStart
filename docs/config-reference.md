@@ -67,7 +67,8 @@ Every action takes these keys:
 `process` or `processes: []`,
 `method`: `graceful` (WM_CLOSE to its windows) | `kill` | `scheduledTask` (+`taskName`),
 `timeoutSeconds` (10), `force` (kill if graceful times out; default false),
-`restore`, `restorePath`, `restoreArguments`, `restoreTaskName`.
+`restore`, `restorePath`, `restoreArguments`, `restoreTaskName`,
+`restoreWindow`: `minimized` (default), `hidden` (for tray apps such as Command Palette) or `normal`. Some apps ignore the start-up window style, so RampStart also minimises or hides the app's window for up to 15 s after relaunch.
 With `restore: true`, the exe path and command line are captured before stopping and used to relaunch it after the flight.
 
 ### `run` – run a command
