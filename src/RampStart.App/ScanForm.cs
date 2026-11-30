@@ -26,7 +26,7 @@ internal sealed class ScanForm : Form
     private readonly Button _refresh = new() { Text = "Refresh", AutoSize = true };
     private readonly Button _add = new() { Text = $"Add to {TargetGroup}", AutoSize = true, Enabled = false };
     private readonly Button _remove = new() { Text = $"Remove from {TargetGroup}", AutoSize = true, Enabled = false };
-    private readonly Button _close = new() { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
+    private readonly Button _close = new() { Text = "Done", AutoSize = true, DialogResult = DialogResult.Cancel };
 
     private List<ScanEntry> _entries = new();
     private HashSet<string> _removable = new(StringComparer.OrdinalIgnoreCase);
