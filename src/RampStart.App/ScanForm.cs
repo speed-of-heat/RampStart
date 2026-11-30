@@ -24,10 +24,12 @@ internal sealed class ScanForm : Form
     };
     private readonly Label _status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
     private readonly Button _refresh = new() { Text = "Refresh", AutoSize = true };
-    private readonly Button _add = new() { Text = $"Add ticked to {TargetGroup}", AutoSize = true, Enabled = false };
+    private readonly Button _add = new() { Text = $"Add to {TargetGroup}", AutoSize = true, Enabled = false };
+    private readonly Button _remove = new() { Text = $"Remove from {TargetGroup}", AutoSize = true, Enabled = false };
     private readonly Button _close = new() { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
 
     private List<ScanEntry> _entries = new();
+    private HashSet<string> _removable = new(StringComparer.OrdinalIgnoreCase);
     private int _sortColumn = 2;
     private bool _sortDescending = true;
 
@@ -65,10 +67,11 @@ internal sealed class ScanForm : Form
         };
         _list.ItemCheck += (_, e) =>
         {
-            // Rows already in the config can't be added again.
-            if (_list.Items[e.Index].Tag is ScanEntry { InConfig: true }) e.NewValue = e.CurrentValue;
+            // Managed rows can only be ticked if they're a removable cleanup rule.
+            if (_list.Items[e.Index].Tag is ScanEntry { InConfig: true } se && !_removable.Contains(se.Name))
+                e.NewValue = e.CurrentValue;
         };
-        _list.ItemChecked += (_, _) => _add.Enabled = _list.CheckedItems.Count > 0;
+        _list.ItemChecked += (_, _) => UpdateButtons();
         _list.DoubleClick += (_, _) =>
         {
             if (_list.SelectedItems.Count == 1 && _list.SelectedItems[0].Tag is ScanEntry { Path: { } p })
@@ -77,9 +80,10 @@ internal sealed class ScanForm : Form
 
         _refresh.Click += async (_, _) => await ScanAsync();
         _add.Click += (_, _) => AddTicked();
+        _remove.Click += (_, _) => RemoveTicked();
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false };
-        buttons.Controls.AddRange(new Control[] { _close, _add, _refresh });
+        buttons.Controls.AddRange(new Control[] { _close, _remove, _add, _refresh });
 
         var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = 2, AutoSize = true, Padding = new Padding(6) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -90,8 +94,8 @@ internal sealed class ScanForm : Form
         var hint = new Label
         {
             Dock = DockStyle.Top, AutoSize = false, Height = 36, Padding = new Padding(8, 6, 8, 0),
-            Text = "Apps running in your session (Windows components hidden). Tick the ones to close before each flight; " +
-                   "they're added with restore, so they come back afterwards. Double-click a row to show its file.",
+            Text = "Apps running in your session (Windows components hidden). Tick apps to close before each flight (they come back " +
+                   $"afterwards), or tick \"✓ cleanup\" rows to stop managing them. Double-click a row to show its file.",
         };
 
         Controls.Add(_list);
@@ -103,13 +107,14 @@ internal sealed class ScanForm : Form
 
     private async Task ScanAsync()
     {
-        _refresh.Enabled = _add.Enabled = false;
+        _refresh.Enabled = _add.Enabled = _remove.Enabled = false;
         _status.Text = "Scanning (1 second CPU sample)…";
         UseWaitCursor = true;
         try
         {
             var cfg = _getConfig();
             _entries = await Task.Run(() => ProcessScanner.ScanAsync(cfg));
+            LoadRemovable();
             Populate();
             var vram = _entries.Sum(e => e.VramBytes);
             var ram = _entries.Sum(e => e.RamBytes);
@@ -156,22 +161,65 @@ internal sealed class ScanForm : Form
                 e.CpuPercent is { } c ? $"{c:0.0}%" : "?",
                 e.Instances.ToString(),
                 e.Elevated ? "yes" : "",
-                e.InConfig ? "✓" : "",
+                !e.InConfig ? "" : _removable.Contains(e.Name) ? "✓ cleanup" : "✓",
             })
             {
                 Tag = e,
                 ToolTipText = e.Path ?? e.Name,
             };
-            if (e.InConfig) item.ForeColor = SystemColors.GrayText;
+            if (e.InConfig && !_removable.Contains(e.Name)) item.ForeColor = SystemColors.GrayText;
             _list.Items.Add(item);
         }
         _list.EndUpdate();
-        _add.Enabled = false;
+        UpdateButtons();
+    }
+
+    private IEnumerable<ScanEntry> Ticked() => _list.CheckedItems.Cast<ListViewItem>().Select(i => (ScanEntry)i.Tag!);
+
+    private void UpdateButtons()
+    {
+        var ticked = Ticked().ToList();
+        _add.Enabled = ticked.Any(e => !e.InConfig);
+        _remove.Enabled = ticked.Any(e => e.InConfig && _removable.Contains(e.Name));
+    }
+
+    private void LoadRemovable()
+    {
+        try { _removable = ConfigEditor.RemovableStopProcesses(_configPath, TargetGroup); }
+        catch (Exception ex) { Log.Warn($"Scan: couldn't read {TargetGroup} rules: {ex.Message}"); _removable.Clear(); }
+    }
+
+    private void RemoveTicked()
+    {
+        var picked = Ticked().Where(e => e.InConfig && _removable.Contains(e.Name)).ToList();
+        if (picked.Count == 0) return;
+        var list = string.Join("\n", picked.Select(e => $"  • {e.Name}"));
+        if (MessageBox.Show(this,
+                $"Stop managing these? Their rules are removed from \"{TargetGroup}\", so they'll keep running during flights.\n\n{list}\n\n" +
+                "Your config is backed up first.",
+                "RampStart", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            return;
+        try
+        {
+            var n = ConfigEditor.RemoveStopEntries(_configPath, TargetGroup, picked.Select(e => e.Name).ToList());
+            _onConfigChanged();
+            var cfg = _getConfig();
+            var stillManaged = cfg is null ? new HashSet<string>() : ProcessScanner.ReferencedProcessNames(cfg);
+            _entries = _entries.Select(e => picked.Any(p => p.Name == e.Name) ? e with { InConfig = stillManaged.Contains(e.Name) } : e).ToList();
+            LoadRemovable();
+            Populate();
+            _status.Text = $"Removed {n} rule(s) from {TargetGroup}. Config reloaded.";
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Removing stop rules failed", ex);
+            MessageBox.Show(this, ex.Message, "RampStart – couldn't update config", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void AddTicked()
     {
-        var picked = _list.CheckedItems.Cast<ListViewItem>().Select(i => (ScanEntry)i.Tag!).ToList();
+        var picked = Ticked().Where(e => !e.InConfig).ToList();
         if (picked.Count == 0) return;
 
         var elevated = picked.Where(e => e.Elevated).ToList();
@@ -199,6 +247,7 @@ internal sealed class ScanForm : Form
                 normal.Select(e => new ConfigEditor.StopEntry(e.Name, e.Description)).ToList());
             _onConfigChanged();
             _entries = _entries.Select(e => normal.Any(n => n.Name == e.Name) ? e with { InConfig = true } : e).ToList();
+            LoadRemovable();
             Populate();
             _status.Text = $"Added {normal.Count} app(s) to {TargetGroup}. Config reloaded.";
         }
