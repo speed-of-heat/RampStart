@@ -10,12 +10,26 @@ namespace RampStart.Core.Scan;
 /// <summary>One app (all processes with the same name) in the current session.</summary>
 public sealed record ScanEntry(
     string Name, string? Description, string? Path, int Instances,
-    long VramBytes, long RamBytes, double? CpuPercent, bool Elevated, bool InConfig);
+    long VramBytes, long RamBytes, double? CpuPercent, bool Elevated, bool InConfig)
+{
+    /// <summary>Helper apps that belong to this one (only on top-level rows).</summary>
+    public IReadOnlyList<ScanEntry> Helpers { get; init; } = Array.Empty<ScanEntry>();
+    /// <summary>False for embedded runtimes (WebView2, Qt WebEngine, ...) that only go away with their host app.</summary>
+    public bool Closable { get; init; } = true;
+
+    public long TotalVram => VramBytes + Helpers.Sum(h => h.VramBytes);
+    public long TotalRam => RamBytes + Helpers.Sum(h => h.RamBytes);
+    public int TotalInstances => Instances + Helpers.Sum(h => h.Instances);
+    public double? TotalCpu => CpuPercent is null && Helpers.All(h => h.CpuPercent is null)
+        ? null
+        : (CpuPercent ?? 0) + Helpers.Sum(h => h.CpuPercent ?? 0);
+}
 
 /// <summary>
 /// Snapshot of what's running in the user's session and what it costs: dedicated VRAM (from the
 /// "GPU Process Memory" performance counters, the same source as Task Manager), working-set RAM and CPU
-/// over a one-second sample. Windows components (anything under %WINDIR%) are left out.
+/// over a one-second sample. Windows components (anything under %WINDIR%) are left out. Helper apps are
+/// filed under the app they belong to (see <see cref="FindOwners"/>).
 /// </summary>
 public static class ProcessScanner
 {
@@ -34,8 +48,6 @@ public static class ProcessScanner
         "LockApp", "SystemSettings", "Widgets", "WidgetService", "dllhost", "conhost", "OpenConsole",
         "audiodg", "SecurityHealthSystray", "smartscreen", "UserOOBEBroker", "CrossDeviceResume",
         "TabTip", "WindowsPackageManagerServer",
-        // shared runtimes and helpers other apps depend on
-        "msedgewebview2", "identity_helper", "crashpad_handler",
         // security
         "MicrosoftSecurityApp", "DefenderSessionHelper", "SecurityHealthService", "MsMpEng", "NisSrv",
         // GPU / audio driver user-mode parts
@@ -45,12 +57,22 @@ public static class ProcessScanner
         "RampStart",
     };
 
+    /// <summary>
+    /// Runtimes embedded in other apps. Filed under whichever app started them (wherever they're installed),
+    /// and never closable on their own: closing the host app is what frees them.
+    /// </summary>
+    private static readonly HashSet<string> Embedded = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "msedgewebview2", "QtWebEngineProcess", "CefSharp.BrowserSubprocess", "crashpad_handler", "identity_helper",
+    };
+
     public static async Task<List<ScanEntry>> ScanAsync(RampConfig? config, CancellationToken ct = default)
     {
         var inConfig = config is null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : ReferencedProcessNames(config);
+        var configDirs = config is null ? new List<string>() : ReferencedDirectories(config);
         var session = Process.GetCurrentProcess().SessionId;
         var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        var paths = ReadExecutablePaths();
+        var (paths, parents) = ReadProcessTable();
 
         var procs = Process.GetProcesses();
         var cpuStart = new Dictionary<int, TimeSpan>();
@@ -81,8 +103,8 @@ public static class ProcessScanner
             try
             {
                 if (!groups.TryGetValue(p.ProcessName, out var a))
-                    groups[p.ProcessName] = a = new Acc { FirstPid = p.Id, Path = paths.GetValueOrDefault(p.Id) };
-                a.Instances++;
+                    groups[p.ProcessName] = a = new Acc { Path = paths.GetValueOrDefault(p.Id) };
+                a.Pids.Add(p.Id);
                 a.Ram += p.WorkingSet64;
                 a.Vram += vram.GetValueOrDefault(p.Id);
                 if (cpuStart.TryGetValue(p.Id, out var start))
@@ -99,34 +121,172 @@ public static class ProcessScanner
             finally { p.Dispose(); }
         }
 
-        var result = groups.Select(kv =>
+        var owners = FindOwners(groups, parents);
+
+        ScanEntry Make(string name, bool topLevel)
         {
-            var a = kv.Value;
+            var a = groups[name];
             string? desc = null;
             try { if (a.Path != null) desc = FileVersionInfo.GetVersionInfo(a.Path).FileDescription; } catch { }
-            bool elevated;
-            try { elevated = !Environment.IsPrivilegedProcess && ProcessHelper.IsElevated(a.FirstPid); } catch { elevated = false; }
-            return new ScanEntry(kv.Key, string.IsNullOrWhiteSpace(desc) ? null : desc.Trim(), a.Path, a.Instances,
-                a.Vram, a.Ram, a.Cpu, elevated, inConfig.Contains(kv.Key));
-        })
-        .OrderByDescending(e => e.VramBytes).ThenByDescending(e => e.RamBytes)
-        .ToList();
+            var elevated = false;
+            if (topLevel)
+                try { elevated = !Environment.IsPrivilegedProcess && ProcessHelper.IsElevated(a.Pids[0]); } catch { }
+            var managed = inConfig.Contains(name) ||
+                          (a.Path != null && configDirs.Any(d => a.Path.StartsWith(d, StringComparison.OrdinalIgnoreCase)));
+            return new ScanEntry(name, string.IsNullOrWhiteSpace(desc) ? null : desc.Trim(), a.Path, a.Pids.Count,
+                a.Vram, a.Ram, a.Cpu, elevated, managed) { Closable = !Embedded.Contains(name) };
+        }
 
-        // Helpers installed alongside an app the config manages (Stream Deck's QtWebEngineProcess,
-        // OneDrive.Sync.Service, OpenTabletDriver.Daemon, ...) count as handled too.
-        var managedDirs = result.Where(e => e.InConfig && e.Path != null)
-            .Select(e => System.IO.Path.GetDirectoryName(e.Path)!.TrimEnd('\\') + "\\")
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        result = result.Select(e => !e.InConfig && e.Path != null &&
-                                    managedDirs.Any(d => e.Path.StartsWith(d, StringComparison.OrdinalIgnoreCase))
-                ? e with { InConfig = true }
-                : e).ToList();
+        var result = groups.Keys.Where(n => !owners.ContainsKey(n))
+            .Select(root => Make(root, topLevel: true) with
+            {
+                Helpers = owners.Where(kv => kv.Value.Equals(root, StringComparison.OrdinalIgnoreCase))
+                    .Select(kv => Make(kv.Key, topLevel: false))
+                    .OrderByDescending(h => h.VramBytes).ThenByDescending(h => h.RamBytes)
+                    .ToList(),
+            })
+            .OrderByDescending(e => e.TotalVram).ThenByDescending(e => e.TotalRam)
+            .ToList();
 
-        Log.Info($"Scan: {result.Count} apps");
+        Log.Info($"Scan: {result.Count} apps ({groups.Count} including helpers)");
         foreach (var e in result)
-            Log.Info($"  {e.Name,-32} vram {e.VramBytes / (1 << 20),6} MB  ram {e.RamBytes / (1 << 20),6} MB  " +
-                     $"cpu {(e.CpuPercent is { } c ? $"{c,5:0.0}%" : "    ?")}  x{e.Instances}{(e.Elevated ? "  admin" : "")}{(e.InConfig ? "  in-config" : "")}  {e.Path}");
+        {
+            Log.Info($"  {e.Name,-34} vram {e.TotalVram / (1 << 20),6} MB  ram {e.TotalRam / (1 << 20),6} MB  " +
+                     $"cpu {(e.TotalCpu is { } c ? $"{c,5:0.0}%" : "    ?")}  x{e.TotalInstances}" +
+                     $"{(e.Elevated ? "  admin" : "")}{(e.InConfig ? "  in-config" : "")}{(e.Closable ? "" : "  not-closable")}  {e.Path}");
+            foreach (var h in e.Helpers)
+                Log.Info($"    └ {h.Name,-30} vram {h.VramBytes / (1 << 20),6} MB  ram {h.RamBytes / (1 << 20),6} MB  x{h.Instances}  {h.Path}");
+        }
         return result;
+    }
+
+    /// <summary>
+    /// helper name → top-level app name. A helper belongs to an app when
+    ///  (a) the app started it (walking up through same-name parents, e.g. WebView2 renderers → WebView2 → host)
+    ///      and it's installed in the app's folder, or it's an embedded runtime; or
+    ///  (b) it's installed in a subfolder of the app's folder (PowerToys\WinUI3Apps, OneDrive\&lt;version&gt;).
+    /// Folders that are just install roots (Program Files, AppData, a drive root, ...) never count, so apps
+    /// launched *from* Stream Deck or a terminal aren't filed under them.
+    /// </summary>
+    private static Dictionary<string, string> FindOwners(Dictionary<string, Acc> groups, Dictionary<int, int> parents)
+    {
+        var pidToGroup = new Dictionary<int, string>();
+        foreach (var (name, a) in groups)
+            foreach (var pid in a.Pids) pidToGroup[pid] = name;
+
+        string? DirOf(string name) =>
+            groups[name].Path is { } p && System.IO.Path.GetDirectoryName(p) is { } d ? d.TrimEnd('\\') + "\\" : null;
+
+        bool IsUnder(string child, string owner)
+        {
+            var cd = DirOf(child);
+            var od = DirOf(owner);
+            return cd != null && od != null && !IsInstallRoot(od) && cd.StartsWith(od, StringComparison.OrdinalIgnoreCase);
+        }
+
+        string? StartedBy(string name)
+        {
+            var votes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pid in groups[name].Pids)
+            {
+                var cur = pid;
+                for (var guard = 0; guard < 16; guard++)
+                {
+                    if (!parents.TryGetValue(cur, out var pp) || pp == cur || !pidToGroup.TryGetValue(pp, out var pg)) break;
+                    if (!pg.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        votes[pg] = votes.GetValueOrDefault(pg) + 1;
+                        break;
+                    }
+                    cur = pp; // same app's own parent process: keep walking up
+                }
+            }
+            return votes.OrderByDescending(v => v.Value).Select(v => v.Key).FirstOrDefault();
+        }
+
+        var direct = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in groups.Keys)
+        {
+            var parent = StartedBy(name);
+            if (parent != null && (Embedded.Contains(name) || IsUnder(name, parent)))
+            {
+                direct[name] = parent;
+                continue;
+            }
+            var cd = DirOf(name);
+            if (cd is null) continue;
+            var folderOwner = groups.Keys
+                .Where(o => !o.Equals(name, StringComparison.OrdinalIgnoreCase) && DirOf(o) is { } od &&
+                            od.Length < cd.Length && IsUnder(name, o))
+                .OrderByDescending(o => DirOf(o)!.Length)
+                .FirstOrDefault();
+            if (folderOwner != null) direct[name] = folderOwner;
+        }
+
+        // Collapse chains (CmdPal extension → CmdPal → ...) to the top-level app; drop cycles.
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in direct.Keys)
+        {
+            var root = name;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+            while (direct.TryGetValue(root, out var up) && seen.Add(up)) root = up;
+            if (direct.ContainsKey(root)) continue; // cycle: leave it top-level
+            if (!root.Equals(name, StringComparison.OrdinalIgnoreCase)) result[name] = root;
+        }
+        return result;
+    }
+
+    private static readonly Lazy<HashSet<string>> InstallRoots = new(() =>
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string? d) { if (!string.IsNullOrEmpty(d)) set.Add(d.TrimEnd('\\') + "\\"); }
+        foreach (var f in new[]
+                 {
+                     Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86,
+                     Environment.SpecialFolder.CommonProgramFiles, Environment.SpecialFolder.CommonProgramFilesX86,
+                     Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ApplicationData,
+                     Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.CommonApplicationData,
+                 })
+            Add(Environment.GetFolderPath(f));
+        Add(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs"));
+        Add(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps"));
+        foreach (var drive in DriveInfo.GetDrives()) Add(drive.RootDirectory.FullName);
+        return set;
+    });
+
+    private static bool IsInstallRoot(string dir) => InstallRoots.Value.Contains(dir) || dir.TrimEnd('\\').Count(c => c == '\\') < 1;
+
+    /// <summary>
+    /// Install folders of exes the config launches or runs (launch paths, run commands, restore paths), so
+    /// their helpers count as managed even when the main app isn't running.
+    /// </summary>
+    public static List<string> ReferencedDirectories(RampConfig cfg)
+    {
+        string Expand(string v) => Environment.ExpandEnvironmentVariables(
+            v.Replace("{dcsInstall}", cfg.Dcs.InstallPath, StringComparison.OrdinalIgnoreCase)
+             .Replace("{savedGames}", cfg.Dcs.SavedGames, StringComparison.OrdinalIgnoreCase));
+        var all = cfg.Groups.Values.SelectMany(g => g)
+            .Concat(cfg.Profiles.SelectMany(p => p.PreFlight.Concat(p.InFlight).Concat(p.PostFlight)))
+            .Where(a => a.Enabled);
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in all)
+        {
+            var exe = a switch
+            {
+                LaunchAction { Via: LaunchVia.Direct, Path: { } p } => p,
+                RunAction { Command: { } c } when c.Contains('\\') => c,
+                StopAction { RestorePath: { } r } => r,
+                _ => null,
+            };
+            if (exe is null) continue;
+            try
+            {
+                var dir = System.IO.Path.GetDirectoryName(Expand(exe));
+                if (dir != null) dirs.Add(dir.TrimEnd('\\') + "\\");
+            }
+            catch { }
+        }
+        return dirs.Where(d => !IsInstallRoot(d)).ToList();
     }
 
     /// <summary>Every process name the config already starts, stops or watches.</summary>
@@ -155,24 +315,32 @@ public static class ProcessScanner
 
     private sealed class Acc
     {
-        public int FirstPid;
+        public readonly List<int> Pids = new();
         public string? Path;
-        public int Instances;
         public long Ram, Vram;
         public double? Cpu;
     }
 
-    private static Dictionary<int, string?> ReadExecutablePaths()
+    /// <summary>Exe path (when WMI can see it) and parent PID for every process.</summary>
+    private static (Dictionary<int, string?> Paths, Dictionary<int, int> Parents) ReadProcessTable()
     {
-        var d = new Dictionary<int, string?>();
+        var paths = new Dictionary<int, string?>();
+        var parents = new Dictionary<int, int>();
         try
         {
-            using var s = new ManagementObjectSearcher("SELECT ProcessId, ExecutablePath FROM Win32_Process");
+            using var s = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, ExecutablePath FROM Win32_Process");
             foreach (ManagementObject mo in s.Get())
-                using (mo) d[(int)(uint)mo["ProcessId"]] = mo["ExecutablePath"] as string;
+            {
+                using (mo)
+                {
+                    var pid = (int)(uint)mo["ProcessId"];
+                    paths[pid] = mo["ExecutablePath"] as string;
+                    parents[pid] = (int)(uint)mo["ParentProcessId"];
+                }
+            }
         }
         catch (Exception ex) { Log.Warn($"Scan: WMI process query failed: {ex.Message}"); }
-        return d;
+        return (paths, parents);
     }
 
     /// <summary>Dedicated GPU memory per PID, summed across adapters. Empty if the counters aren't available.</summary>

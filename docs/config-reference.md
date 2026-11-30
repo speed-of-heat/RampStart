@@ -116,7 +116,7 @@ Put it first in `preFlight`, so cancelling leaves nothing to undo.
 
 ## Adding apps from the scan
 
-Use **Tray → Scan running apps…** to list what's running in your session, with VRAM, RAM, CPU, whether it runs as admin, and whether your config already handles it. Ticked apps are inserted at the top of the `performanceCleanup` group as `{ "type": "stop", "process": "…", "restore": true }`.
+Use **Tray → Scan running apps…** to list what's running in your session, with helper apps grouped under the app they belong to (▸ to expand; ← and → work too). Each app's figures include its helpers. An app counts as a helper if its owner started it and it's installed in the owner's folder, if it's an embedded runtime such as WebView2 or Qt WebEngine, or if it's installed in a subfolder of the owner's folder. Helper rows can't be ticked: closing the main app closes them. The list shows each app with VRAM, RAM, CPU, whether it runs as admin, and whether your config already handles it. Ticked apps are inserted at the top of the `performanceCleanup` group as `{ "type": "stop", "process": "…", "restore": true }`.
 
 The rest of the file is left untouched, comments included. The edited file is checked before it's saved, and the old one is backed up to `%LOCALAPPDATA%\RampStart\backups`. Apps that run as admin aren't added, because they need a kill task (see `scripts\New-RampStartKillTask.ps1`).
 

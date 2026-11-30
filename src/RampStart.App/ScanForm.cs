@@ -29,6 +29,10 @@ internal sealed class ScanForm : Form
     private readonly Button _close = new() { Text = "Done", AutoSize = true };
 
     private List<ScanEntry> _entries = new();
+    private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What a list row stands for: a top-level app, or one of its helpers.</summary>
+    private sealed record Row(ScanEntry Entry, bool IsHelper);
     private HashSet<string> _removable = new(StringComparer.OrdinalIgnoreCase);
     private int _sortColumn = 2;
     private bool _sortDescending = true;
@@ -67,14 +71,27 @@ internal sealed class ScanForm : Form
         };
         _list.ItemCheck += (_, e) =>
         {
-            // Managed rows can only be ticked if they're a removable cleanup rule.
-            if (_list.Items[e.Index].Tag is ScanEntry { InConfig: true } se && !_removable.Contains(se.Name))
-                e.NewValue = e.CurrentValue;
+            if (_list.Items[e.Index].Tag is Row r && !CanTick(r)) e.NewValue = e.CurrentValue;
+        };
+        _list.MouseClick += (_, e) =>
+        {
+            // Click the ▸/▾ at the start of the App column to expand/collapse helpers.
+            var hit = _list.HitTest(e.Location);
+            if (hit.Item?.Tag is not Row { IsHelper: false, Entry.Helpers.Count: > 0 } r) return;
+            // The label starts after the checkbox, so a click there doesn't also tick the row.
+            var label = _list.GetItemRect(hit.Item.Index, ItemBoundsPortion.Label);
+            if (e.X >= label.Left && e.X < label.Left + 24) Toggle(r.Entry.Name);
+        };
+        _list.KeyDown += (_, e) =>
+        {
+            if (_list.FocusedItem?.Tag is not Row { IsHelper: false, Entry.Helpers.Count: > 0 } r) return;
+            if (e.KeyCode == Keys.Right && !_expanded.Contains(r.Entry.Name)) { Toggle(r.Entry.Name); e.Handled = true; }
+            if (e.KeyCode == Keys.Left && _expanded.Contains(r.Entry.Name)) { Toggle(r.Entry.Name); e.Handled = true; }
         };
         _list.ItemChecked += (_, _) => UpdateButtons();
         _list.DoubleClick += (_, _) =>
         {
-            if (_list.SelectedItems.Count == 1 && _list.SelectedItems[0].Tag is ScanEntry { Path: { } p })
+            if (_list.SelectedItems.Count == 1 && _list.SelectedItems[0].Tag is Row { Entry.Path: { } p })
                 Process.Start("explorer.exe", $"/select,\"{p}\"")?.Dispose();
         };
 
@@ -95,8 +112,8 @@ internal sealed class ScanForm : Form
         var hint = new Label
         {
             Dock = DockStyle.Top, AutoSize = false, Height = 36, Padding = new Padding(8, 6, 8, 0),
-            Text = "Apps running in your session (Windows components hidden). Tick apps to close before each flight (they come back " +
-                   $"afterwards), or tick \"✓ cleanup\" rows to stop managing them. Double-click a row to show its file.",
+            Text = "Apps running in your session (Windows components hidden); figures include each app's helpers, shown with ▸. " +
+                   "Tick apps to close before each flight (they come back afterwards), or tick \"✓ cleanup\" rows to stop managing them.",
         };
 
         Controls.Add(_list);
@@ -117,8 +134,8 @@ internal sealed class ScanForm : Form
             _entries = await Task.Run(() => ProcessScanner.ScanAsync(cfg));
             LoadRemovable();
             Populate();
-            var vram = _entries.Sum(e => e.VramBytes);
-            var ram = _entries.Sum(e => e.RamBytes);
+            var vram = _entries.Sum(e => e.TotalVram);
+            var ram = _entries.Sum(e => e.TotalRam);
             var gpuNote = vram == 0 ? " (no GPU memory data – the counters may be unavailable)" : "";
             _status.Text = $"{_entries.Count} apps · {Fmt(vram)} VRAM · {Fmt(ram)} RAM{gpuNote}";
         }
@@ -134,18 +151,30 @@ internal sealed class ScanForm : Form
         }
     }
 
+    private void Toggle(string name)
+    {
+        if (!_expanded.Remove(name)) _expanded.Add(name);
+        var top = _list.TopItem?.Index ?? 0;
+        Populate();
+        if (_list.Items.Count > 0) _list.TopItem = _list.Items[Math.Min(top, _list.Items.Count - 1)];
+    }
+
+    private bool CanTick(Row r) =>
+        !r.IsHelper && r.Entry.Closable && (!r.Entry.InConfig || _removable.Contains(r.Entry.Name));
+
     private void Populate()
     {
+        var ticked = Ticked().Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         IEnumerable<ScanEntry> rows = _sortColumn switch
         {
             0 => _entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase),
             1 => _entries.OrderBy(e => e.Description ?? "~", StringComparer.OrdinalIgnoreCase),
-            3 => _entries.OrderBy(e => e.RamBytes),
-            4 => _entries.OrderBy(e => e.CpuPercent ?? -1),
-            5 => _entries.OrderBy(e => e.Instances),
+            3 => _entries.OrderBy(e => e.TotalRam),
+            4 => _entries.OrderBy(e => e.TotalCpu ?? -1),
+            5 => _entries.OrderBy(e => e.TotalInstances),
             6 => _entries.OrderBy(e => e.Elevated),
             7 => _entries.OrderBy(e => e.InConfig),
-            _ => _entries.OrderBy(e => e.VramBytes),
+            _ => _entries.OrderBy(e => e.TotalVram),
         };
         if (_sortDescending) rows = rows.Reverse();
 
@@ -153,29 +182,55 @@ internal sealed class ScanForm : Form
         _list.Items.Clear();
         foreach (var e in rows)
         {
+            var expanded = _expanded.Contains(e.Name);
+            var arrow = e.Helpers.Count == 0 ? "    " : expanded ? "▾ " : "▸ ";
+            var row = new Row(e, false);
             var item = new ListViewItem(new[]
             {
-                e.Name,
+                arrow + e.Name + (e.Helpers.Count > 0 ? $"  (+{e.Helpers.Count})" : ""),
                 e.Description ?? "",
-                e.VramBytes > 0 ? Fmt(e.VramBytes) : "–",
-                Fmt(e.RamBytes),
-                e.CpuPercent is { } c ? $"{c:0.0}%" : "?",
-                e.Instances.ToString(),
+                e.TotalVram > 0 ? Fmt(e.TotalVram) : "–",
+                Fmt(e.TotalRam),
+                e.TotalCpu is { } c ? $"{c:0.0}%" : "?",
+                e.TotalInstances.ToString(),
                 e.Elevated ? "yes" : "",
                 !e.InConfig ? "" : _removable.Contains(e.Name) ? "✓ cleanup" : "✓",
             })
             {
-                Tag = e,
-                ToolTipText = e.Path ?? e.Name,
+                Tag = row,
+                ToolTipText = e.Closable ? e.Path ?? e.Name : $"{e.Path}\nShared runtime: closes with the app that uses it.",
             };
-            if (e.InConfig && !_removable.Contains(e.Name)) item.ForeColor = SystemColors.GrayText;
+            if (!CanTick(row)) item.ForeColor = SystemColors.GrayText;
+            if (ticked.Contains(e.Name) && CanTick(row)) item.Checked = true;
             _list.Items.Add(item);
+
+            if (!expanded) continue;
+            foreach (var h in e.Helpers)
+            {
+                _list.Items.Add(new ListViewItem(new[]
+                {
+                    "        └ " + h.Name,
+                    h.Description ?? "",
+                    h.VramBytes > 0 ? Fmt(h.VramBytes) : "–",
+                    Fmt(h.RamBytes),
+                    h.CpuPercent is { } hc ? $"{hc:0.0}%" : "?",
+                    h.Instances.ToString(),
+                    "",
+                    "",
+                })
+                {
+                    Tag = new Row(h, true),
+                    ForeColor = SystemColors.GrayText,
+                    ToolTipText = $"{h.Path}\nPart of {e.Name}: closes and restarts with it.",
+                });
+            }
         }
         _list.EndUpdate();
         UpdateButtons();
     }
 
-    private IEnumerable<ScanEntry> Ticked() => _list.CheckedItems.Cast<ListViewItem>().Select(i => (ScanEntry)i.Tag!);
+    private IEnumerable<ScanEntry> Ticked() => _list.CheckedItems.Cast<ListViewItem>()
+        .Select(i => (Row)i.Tag!).Where(r => !r.IsHelper).Select(r => r.Entry);
 
     private void UpdateButtons()
     {
