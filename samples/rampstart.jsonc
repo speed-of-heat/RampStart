@@ -172,6 +172,9 @@
         {
           "type": "launch", "name": "Tobii Game Hub",
           "path": "%LOCALAPPDATA%\\TobiiGameHub\\current\\TobiiGameHub.exe",
+          // Game Hub crashes (NullReferenceException in ApplicationActivationTracker) if DCS starts
+          // while it is still initialising – ~6s on a cold start. Give it time before DCS launches.
+          "waitAfterSeconds": 10,
           // ignores WM_CLOSE (tray app), so kill it if it hasn't gone after 10s
           "closeOnExit": "always", "forceClose": true,
         },
