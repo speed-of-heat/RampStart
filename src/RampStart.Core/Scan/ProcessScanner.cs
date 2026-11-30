@@ -33,6 +33,11 @@ public static class ProcessScanner
         "StartMenuExperienceHost", "SearchHost", "SearchApp", "TextInputHost", "ApplicationFrameHost",
         "LockApp", "SystemSettings", "Widgets", "WidgetService", "dllhost", "conhost", "OpenConsole",
         "audiodg", "SecurityHealthSystray", "smartscreen", "UserOOBEBroker", "CrossDeviceResume",
+        "TabTip", "WindowsPackageManagerServer",
+        // shared runtimes and helpers other apps depend on
+        "msedgewebview2", "identity_helper", "crashpad_handler",
+        // security
+        "MicrosoftSecurityApp", "DefenderSessionHelper", "SecurityHealthService", "MsMpEng", "NisSrv",
         // GPU / audio driver user-mode parts
         "NVDisplay.Container", "nvcontainer", "NVIDIA Web Helper", "nvsphelper64", "RtkAudUService64",
         "RAVBg64", "AMDRSServ", "atieclxx", "amdfendrsr",
@@ -107,6 +112,16 @@ public static class ProcessScanner
         .OrderByDescending(e => e.VramBytes).ThenByDescending(e => e.RamBytes)
         .ToList();
 
+        // Helpers installed alongside an app the config manages (Stream Deck's QtWebEngineProcess,
+        // OneDrive.Sync.Service, OpenTabletDriver.Daemon, ...) count as handled too.
+        var managedDirs = result.Where(e => e.InConfig && e.Path != null)
+            .Select(e => System.IO.Path.GetDirectoryName(e.Path)!.TrimEnd('\\') + "\\")
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        result = result.Select(e => !e.InConfig && e.Path != null &&
+                                    managedDirs.Any(d => e.Path.StartsWith(d, StringComparison.OrdinalIgnoreCase))
+                ? e with { InConfig = true }
+                : e).ToList();
+
         Log.Info($"Scan: {result.Count} apps");
         foreach (var e in result)
             Log.Info($"  {e.Name,-32} vram {e.VramBytes / (1 << 20),6} MB  ram {e.RamBytes / (1 << 20),6} MB  " +
@@ -120,7 +135,7 @@ public static class ProcessScanner
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ProcessHelper.NormaliseName(cfg.Dcs.ProcessName) };
         var all = cfg.Groups.Values.SelectMany(g => g)
             .Concat(cfg.Profiles.SelectMany(p => p.PreFlight.Concat(p.InFlight).Concat(p.PostFlight)));
-        foreach (var a in all)
+        foreach (var a in all.Where(a => a.Enabled))
         {
             switch (a)
             {
