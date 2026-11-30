@@ -1,0 +1,215 @@
+using System.Diagnostics;
+using RampStart.Core;
+using RampStart.Core.Config;
+using RampStart.Core.Scan;
+
+namespace RampStart.App;
+
+/// <summary>
+/// "What's running and what does it cost?" — apps in the user's session by VRAM / RAM / CPU, with a
+/// one-click way to add them to the performanceCleanup group (stop before the flight, restore after).
+/// </summary>
+internal sealed class ScanForm : Form
+{
+    private const string TargetGroup = "performanceCleanup";
+
+    private readonly Func<RampConfig?> _getConfig;
+    private readonly string _configPath;
+    private readonly Action _onConfigChanged;
+
+    private readonly ListView _list = new()
+    {
+        Dock = DockStyle.Fill, View = View.Details, CheckBoxes = true, FullRowSelect = true,
+        GridLines = false, HideSelection = false, ShowItemToolTips = true,
+    };
+    private readonly Label _status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+    private readonly Button _refresh = new() { Text = "Refresh", AutoSize = true };
+    private readonly Button _add = new() { Text = $"Add ticked to {TargetGroup}", AutoSize = true, Enabled = false };
+    private readonly Button _close = new() { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
+
+    private List<ScanEntry> _entries = new();
+    private int _sortColumn = 2;
+    private bool _sortDescending = true;
+
+    public ScanForm(Func<RampConfig?> getConfig, string configPath, Action onConfigChanged)
+    {
+        _getConfig = getConfig;
+        _configPath = configPath;
+        _onConfigChanged = onConfigChanged;
+
+        Text = "RampStart – running apps";
+        Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
+        StartPosition = FormStartPosition.CenterScreen;
+        Size = new Size(1000, 640);
+        MinimumSize = new Size(700, 400);
+        CancelButton = _close;
+
+        foreach (var (name, width, align) in new (string, int, HorizontalAlignment)[]
+                 {
+                     ("App", 170, HorizontalAlignment.Left),
+                     ("Description", 260, HorizontalAlignment.Left),
+                     ("VRAM", 85, HorizontalAlignment.Right),
+                     ("RAM", 85, HorizontalAlignment.Right),
+                     ("CPU", 60, HorizontalAlignment.Right),
+                     ("Procs", 50, HorizontalAlignment.Right),
+                     ("Admin", 55, HorizontalAlignment.Center),
+                     ("In config", 75, HorizontalAlignment.Center),
+                 })
+            _list.Columns.Add(name, width, align);
+
+        _list.ColumnClick += (_, e) =>
+        {
+            _sortDescending = e.Column == _sortColumn ? !_sortDescending : e.Column >= 2;
+            _sortColumn = e.Column;
+            Populate();
+        };
+        _list.ItemCheck += (_, e) =>
+        {
+            // Rows already in the config can't be added again.
+            if (_list.Items[e.Index].Tag is ScanEntry { InConfig: true }) e.NewValue = e.CurrentValue;
+        };
+        _list.ItemChecked += (_, _) => _add.Enabled = _list.CheckedItems.Count > 0;
+        _list.DoubleClick += (_, _) =>
+        {
+            if (_list.SelectedItems.Count == 1 && _list.SelectedItems[0].Tag is ScanEntry { Path: { } p })
+                Process.Start("explorer.exe", $"/select,\"{p}\"")?.Dispose();
+        };
+
+        _refresh.Click += async (_, _) => await ScanAsync();
+        _add.Click += (_, _) => AddTicked();
+
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false };
+        buttons.Controls.AddRange(new Control[] { _close, _add, _refresh });
+
+        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = 2, AutoSize = true, Padding = new Padding(6) };
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        bottom.Controls.Add(_status, 0, 0);
+        bottom.Controls.Add(buttons, 1, 0);
+
+        var hint = new Label
+        {
+            Dock = DockStyle.Top, AutoSize = false, Height = 36, Padding = new Padding(8, 6, 8, 0),
+            Text = "Apps running in your session (Windows components hidden). Tick the ones to close before each flight; " +
+                   "they're added with restore, so they come back afterwards. Double-click a row to show its file.",
+        };
+
+        Controls.Add(_list);
+        Controls.Add(hint);
+        Controls.Add(bottom);
+
+        Shown += async (_, _) => await ScanAsync();
+    }
+
+    private async Task ScanAsync()
+    {
+        _refresh.Enabled = _add.Enabled = false;
+        _status.Text = "Scanning (1 second CPU sample)…";
+        UseWaitCursor = true;
+        try
+        {
+            var cfg = _getConfig();
+            _entries = await Task.Run(() => ProcessScanner.ScanAsync(cfg));
+            Populate();
+            var vram = _entries.Sum(e => e.VramBytes);
+            var ram = _entries.Sum(e => e.RamBytes);
+            var gpuNote = vram == 0 ? " (no GPU memory data – the counters may be unavailable)" : "";
+            _status.Text = $"{_entries.Count} apps · {Fmt(vram)} VRAM · {Fmt(ram)} RAM{gpuNote}";
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Scan failed", ex);
+            _status.Text = $"Scan failed: {ex.Message}";
+        }
+        finally
+        {
+            UseWaitCursor = false;
+            _refresh.Enabled = true;
+        }
+    }
+
+    private void Populate()
+    {
+        IEnumerable<ScanEntry> rows = _sortColumn switch
+        {
+            0 => _entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase),
+            1 => _entries.OrderBy(e => e.Description ?? "~", StringComparer.OrdinalIgnoreCase),
+            3 => _entries.OrderBy(e => e.RamBytes),
+            4 => _entries.OrderBy(e => e.CpuPercent ?? -1),
+            5 => _entries.OrderBy(e => e.Instances),
+            6 => _entries.OrderBy(e => e.Elevated),
+            7 => _entries.OrderBy(e => e.InConfig),
+            _ => _entries.OrderBy(e => e.VramBytes),
+        };
+        if (_sortDescending) rows = rows.Reverse();
+
+        _list.BeginUpdate();
+        _list.Items.Clear();
+        foreach (var e in rows)
+        {
+            var item = new ListViewItem(new[]
+            {
+                e.Name,
+                e.Description ?? "",
+                e.VramBytes > 0 ? Fmt(e.VramBytes) : "–",
+                Fmt(e.RamBytes),
+                e.CpuPercent is { } c ? $"{c:0.0}%" : "?",
+                e.Instances.ToString(),
+                e.Elevated ? "yes" : "",
+                e.InConfig ? "✓" : "",
+            })
+            {
+                Tag = e,
+                ToolTipText = e.Path ?? e.Name,
+            };
+            if (e.InConfig) item.ForeColor = SystemColors.GrayText;
+            _list.Items.Add(item);
+        }
+        _list.EndUpdate();
+        _add.Enabled = false;
+    }
+
+    private void AddTicked()
+    {
+        var picked = _list.CheckedItems.Cast<ListViewItem>().Select(i => (ScanEntry)i.Tag!).ToList();
+        if (picked.Count == 0) return;
+
+        var elevated = picked.Where(e => e.Elevated).ToList();
+        var normal = picked.Where(e => !e.Elevated).ToList();
+        if (elevated.Count > 0)
+        {
+            MessageBox.Show(this,
+                $"{string.Join(", ", elevated.Select(e => e.Name))} run as administrator, so RampStart can't close them directly " +
+                "and they won't be added.\n\nCreate a kill task with scripts\\New-RampStartKillTask.ps1 and add a stop rule with " +
+                "\"method\": \"scheduledTask\" by hand.",
+                "RampStart", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        if (normal.Count == 0) return;
+
+        var list = string.Join("\n", normal.Select(e => $"  • {e.Name}{(e.Description is null ? "" : $" ({e.Description})")}"));
+        if (MessageBox.Show(this,
+                $"Add these to \"{TargetGroup}\"? They'll be closed before each flight and restarted afterwards.\n\n{list}\n\n" +
+                "Your config is backed up first.",
+                "RampStart", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            return;
+
+        try
+        {
+            ConfigEditor.AddStopEntries(_configPath, TargetGroup,
+                normal.Select(e => new ConfigEditor.StopEntry(e.Name, e.Description)).ToList());
+            _onConfigChanged();
+            _entries = _entries.Select(e => normal.Any(n => n.Name == e.Name) ? e with { InConfig = true } : e).ToList();
+            Populate();
+            _status.Text = $"Added {normal.Count} app(s) to {TargetGroup}. Config reloaded.";
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Adding stop rules failed", ex);
+            MessageBox.Show(this, ex.Message, "RampStart – couldn't update config", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private static string Fmt(long bytes) => bytes >= 1L << 30
+        ? $"{bytes / (double)(1L << 30):0.0} GB"
+        : $"{bytes / (double)(1L << 20):0} MB";
+}

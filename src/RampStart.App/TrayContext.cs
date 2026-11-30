@@ -20,6 +20,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly Dictionary<SessionState, Icon> _icons = new();
     private readonly string _configPath;
     private RampConfig? _config;
+    private ScanForm? _scanForm;
 
     public TrayContext(StartupOptions opts)
     {
@@ -150,6 +151,19 @@ internal sealed class TrayContext : ApplicationContext
         Balloon("Config created", $"Edit {_configPath} for your setup, then Reload config.", false);
     }
 
+    private void ShowScan()
+    {
+        if (_scanForm is { IsDisposed: false })
+        {
+            _scanForm.Activate();
+            return;
+        }
+        _scanForm = new ScanForm(() => _config, _configPath, () => LoadConfig(showSuccess: false));
+        _scanForm.FormClosed += (_, _) => _scanForm = null;
+        _scanForm.Show();
+        _scanForm.Activate();
+    }
+
     private void CheckForDcsUpdate()
     {
         var install = Environment.ExpandEnvironmentVariables(_config!.Dcs.InstallPath);
@@ -253,6 +267,7 @@ internal sealed class TrayContext : ApplicationContext
             _menu.Items.Add($"Restore previous session ({pending.Items.Count})", null, (_, _) => RestorePrevious());
 
         _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add("Scan running apps…", null, (_, _) => ShowScan()).Enabled = !busy;
         _menu.Items.Add("Check for DCS update", null, (_, _) => CheckForDcsUpdate()).Enabled = !busy && _config != null;
         _menu.Items.Add("Edit config", null, (_, _) => OpenFile(_configPath));
         _menu.Items.Add("Reload config", null, (_, _) => LoadConfig(showSuccess: true)).Enabled = !busy;

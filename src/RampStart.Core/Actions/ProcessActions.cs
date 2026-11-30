@@ -37,6 +37,10 @@ public sealed class LaunchAction : ActionBase
 
     protected override string Summary => $"launch {ResolvedProcessName ?? TaskName ?? Path}";
 
+    /// <summary>The process this launch tracks (explicit processName, or the exe name for direct launches).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? TrackedProcessName => ResolvedProcessName;
+
     private string? ResolvedProcessName =>
         !string.IsNullOrWhiteSpace(ProcessName) ? ProcessName
         : Via == LaunchVia.Direct && !string.IsNullOrWhiteSpace(Path)
@@ -144,6 +148,9 @@ public sealed class StopAction : ActionBase
     public string? RestoreArguments { get; set; }
     /// <summary>Restore by running this scheduled task instead of relaunching the exe.</summary>
     public string? RestoreTaskName { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<string> ProcessNames => AllNames;
 
     private IEnumerable<string> AllNames =>
         (Process is null ? Processes : Processes.Prepend(Process)).Where(n => !string.IsNullOrWhiteSpace(n));

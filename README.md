@@ -118,7 +118,7 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
 ## Roadmap
 
 - [ ] GUI config editor (profiles/actions list, add/remove/reorder, live validation)
-- [ ] "Scan" view: running processes by RAM/VRAM, one click to add a `stop` rule
+- [x] Scan view: running apps by VRAM/RAM/CPU, one click to add a `stop` rule (comment-preserving config edit)
 - [x] DCS update check before launch (notify or ask; never auto-updates) and from the tray menu
 - [ ] Built-in audio default-device action (drop the nircmd dependency)
 - [ ] Power plan / timer resolution / Process Lasso profile actions
