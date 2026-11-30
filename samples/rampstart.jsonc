@@ -119,6 +119,8 @@
       "dcsArguments": "",          // e.g. "--force_enable_VR --force_OpenXR" if you don't use autoexec/options for this
 
       "preFlight": [
+        // First, so cancelling leaves nothing to undo. Never updates by itself.
+        { "type": "dcsUpdateCheck", "onUpdate": "ask" },
         { "type": "group", "ref": "performanceCleanup" },
         // Keep Preset05 and Config\Options.lua in sync (newer wins, loser backed up).
         // Independent of DCS Updater – changes made via either route carry through.
@@ -156,6 +158,8 @@
       // no "when": fallback profile
 
       "preFlight": [
+        // First, so cancelling leaves nothing to undo. Never updates by itself.
+        { "type": "dcsUpdateCheck", "onUpdate": "ask" },
         { "type": "group", "ref": "performanceCleanup" },
         { "type": "optionsPreset", "preset": "preset-flat", "operation": "sync" },
         // :StartTobiiExperience

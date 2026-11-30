@@ -103,6 +103,10 @@ public sealed class SessionRunner
         {
             Log.Info("Session ended by user.");
         }
+        catch (AbortSessionException ex)
+        {
+            Log.Info(ex.Message);
+        }
         catch (Exception ex)
         {
             Log.Error("Session aborted", ex);

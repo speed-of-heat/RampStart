@@ -53,6 +53,10 @@ public sealed class ActionContext(RampConfig config, Profile profile, SessionJou
             {
                 throw;
             }
+            catch (AbortSessionException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 Log.Error($"    {label} failed", ex);

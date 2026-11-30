@@ -1,0 +1,99 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace RampStart.Core.Dcs;
+
+public sealed record DcsVersionInfo(
+    string? InstalledVersion, string? Branch, string? LatestVersion, bool UpdateAvailable, string? Note);
+
+/// <summary>
+/// Compares the installed DCS version (autoupdate.cfg) with the latest stable version published on
+/// updates.digitalcombatsimulator.com. ED have said that page is generated from the public
+/// repository, so a version shown there is already downloadable.
+/// </summary>
+public static class DcsVersionChecker
+{
+    public const string DefaultUrl = "https://updates.digitalcombatsimulator.com/";
+
+    private static readonly HttpClient Http = CreateClient();
+
+    private static HttpClient CreateClient()
+    {
+        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("RampStart/0.1 (+https://github.com/speed-of-heat/RampStart)");
+        return c;
+    }
+
+    /// <summary>Version and branch from &lt;install&gt;\autoupdate.cfg (JSON).</summary>
+    public static (string? Version, string? Branch) ReadInstalled(string installPath)
+    {
+        var cfg = Path.Combine(installPath, "autoupdate.cfg");
+        if (!File.Exists(cfg)) return (null, null);
+        using var doc = JsonDocument.Parse(File.ReadAllText(cfg), new JsonDocumentOptions
+        {
+            CommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true,
+        });
+        string? Get(string name) =>
+            doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        return (Get("version"), Get("branch"));
+    }
+
+    /// <summary>The version number following "Latest stable version" on the updates page.</summary>
+    public static async Task<string?> FetchLatestStableAsync(string url, CancellationToken ct)
+    {
+        var html = await Http.GetStringAsync(url, ct);
+        var i = html.IndexOf("Latest stable version", StringComparison.OrdinalIgnoreCase);
+        if (i < 0) return null;
+        var m = Regex.Match(html[i..], @"\d+\.\d+\.\d+\.\d+(?:\.\d+)?");
+        return m.Success ? m.Value : null;
+    }
+
+    /// <summary>Numeric, part-by-part comparison ("2.9.32.30490" vs "2.9.27.25340.1"). Missing parts count as 0.</summary>
+    public static int Compare(string a, string b)
+    {
+        var pa = a.Split('.');
+        var pb = b.Split('.');
+        for (var i = 0; i < Math.Max(pa.Length, pb.Length); i++)
+        {
+            long x = i < pa.Length && long.TryParse(pa[i], out var vx) ? vx : 0;
+            long y = i < pb.Length && long.TryParse(pb[i], out var vy) ? vy : 0;
+            if (x != y) return x.CompareTo(y);
+        }
+        return 0;
+    }
+
+    public static async Task<DcsVersionInfo> CheckAsync(string installPath, string url, CancellationToken ct)
+    {
+        var (installed, branch) = ReadInstalled(installPath);
+        if (installed is null)
+            return new(null, branch, null, false, $"Couldn't read the installed version from {Path.Combine(installPath, "autoupdate.cfg")}");
+
+        if (branch != null && !branch.Equals("release", StringComparison.OrdinalIgnoreCase))
+            return new(installed, branch, null, false,
+                $"Branch \"{branch}\" isn't covered: the updates page only lists the stable (release) version");
+
+        var latest = await FetchLatestStableAsync(url, ct);
+        if (latest is null)
+            return new(installed, branch, null, false, $"Couldn't find the latest version on {url}");
+
+        return new(installed, branch, latest, Compare(latest, installed) > 0, null);
+    }
+
+    /// <summary>Open DCS's own updater (interactive, so the user confirms the update there).</summary>
+    public static void LaunchUpdater(string installPath)
+    {
+        var exe = new[] { "bin", "bin-mt" }
+            .Select(d => Path.Combine(installPath, d, "DCS_updater.exe"))
+            .FirstOrDefault(File.Exists)
+            ?? throw new FileNotFoundException($"DCS_updater.exe not found under {installPath}\\bin");
+        Log.Info($"Starting DCS updater: \"{exe}\" update");
+        Process.Start(new ProcessStartInfo(exe, "update")
+        {
+            UseShellExecute = true,
+            WorkingDirectory = Path.GetDirectoryName(exe)!,
+        })?.Dispose();
+    }
+}

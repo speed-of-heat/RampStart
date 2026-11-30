@@ -119,7 +119,7 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
 
 - [ ] GUI config editor (profiles/actions list, add/remove/reorder, live validation)
 - [ ] "Scan" view: running processes by RAM/VRAM, one click to add a `stop` rule
-- [ ] DCS update check: before launch, compare the installed version (`autoupdate.cfg` → `version`, `branch`) with the latest ED release; notify, and optionally run the updater before flying
+- [x] DCS update check before launch (notify or ask; never auto-updates) and from the tray menu
 - [ ] Built-in audio default-device action (drop the nircmd dependency)
 - [ ] Power plan / timer resolution / Process Lasso profile actions
 - [ ] Per-session summary: what was stopped, started, restored, and how long it took

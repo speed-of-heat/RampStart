@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using Microsoft.Win32;
 using RampStart.Core;
 using RampStart.Core.Config;
+using RampStart.Core.Dcs;
 using RampStart.Core.Engine;
 
 namespace RampStart.App;
@@ -38,6 +39,17 @@ internal sealed class TrayContext : ApplicationContext
         _tray.DoubleClick += (_, _) => StartSession(null, launchDcs: true);
 
         _runner.StateChanged += s => _ui.Post(_ => OnStateChanged(s), null);
+        UserPrompt.NotifyHandler = (t, m) => _ui.Post(_ => Balloon(t, m, true), null);
+        UserPrompt.AskHandler = (heading, text, buttons) =>
+        {
+            var tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ui.Post(_ =>
+            {
+                try { tcs.TrySetResult(ShowChoice(heading, text, buttons)); }
+                catch (Exception ex) { Log.Error("Prompt failed", ex); tcs.TrySetResult(-1); }
+            }, null);
+            return tcs.Task;
+        };
         _runner.Notify += (t, m, err) => _ui.Post(_ => Balloon(t, m, err), null);
 
         _configPath = AppPaths.ResolveConfigPath(opts.ConfigPath);
@@ -138,6 +150,66 @@ internal sealed class TrayContext : ApplicationContext
         Balloon("Config created", $"Edit {_configPath} for your setup, then Reload config.", false);
     }
 
+    private void CheckForDcsUpdate()
+    {
+        var install = Environment.ExpandEnvironmentVariables(_config!.Dcs.InstallPath);
+        _ = Task.Run(async () =>
+        {
+            DcsVersionInfo info;
+            try { info = await DcsVersionChecker.CheckAsync(install, DcsVersionChecker.DefaultUrl, CancellationToken.None); }
+            catch (Exception ex)
+            {
+                Log.Error("DCS update check failed", ex);
+                _ui.Post(_ => Balloon("Update check failed", ex.Message, true), null);
+                return;
+            }
+            Log.Info($"DCS update check: installed {info.InstalledVersion} ({info.Branch}), latest {info.LatestVersion}{(info.Note is null ? "" : " – " + info.Note)}");
+            _ui.Post(_ =>
+            {
+                if (info.Note != null) { ShowChoice("Couldn't check for a DCS update", info.Note, "OK"); return; }
+                if (!info.UpdateAvailable)
+                {
+                    ShowChoice("DCS is up to date", $"Installed: {info.InstalledVersion}\nLatest stable: {info.LatestVersion}", "OK");
+                    return;
+                }
+                var choice = ShowChoice("DCS update available",
+                    $"DCS {info.LatestVersion} is available. You have {info.InstalledVersion}.\n\n" +
+                    "Remove your mods before updating. The DCS updater will still ask you to confirm.",
+                    "Later", "Update DCS now");
+                if (choice == 1)
+                {
+                    try { DcsVersionChecker.LaunchUpdater(install); }
+                    catch (Exception ex) { Log.Error("Couldn't start the DCS updater", ex); Balloon("Couldn't start the updater", ex.Message, true); }
+                }
+            }, null);
+        });
+    }
+
+    /// <summary>Modal choice on top of everything (the tray app has no window of its own). Returns the button index.</summary>
+    private static int ShowChoice(string heading, string text, params string[] buttons)
+    {
+        using var owner = new Form
+        {
+            TopMost = true, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None,
+            StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000), Size = new Size(1, 1),
+        };
+        owner.Show();
+        owner.Activate();
+        var btns = buttons.Select(b => new TaskDialogButton(b)).ToList();
+        var page = new TaskDialogPage
+        {
+            Caption = "RampStart",
+            Heading = heading,
+            Text = text,
+            Icon = TaskDialogIcon.Information,
+            AllowCancel = false,
+            DefaultButton = btns[0],
+        };
+        foreach (var b in btns) page.Buttons.Add(b);
+        var result = TaskDialog.ShowDialog(owner, page, TaskDialogStartupLocation.CenterScreen);
+        return btns.IndexOf(result);
+    }
+
     // ---------- menu ----------
 
     private void RebuildMenu()
@@ -181,6 +253,7 @@ internal sealed class TrayContext : ApplicationContext
             _menu.Items.Add($"Restore previous session ({pending.Items.Count})", null, (_, _) => RestorePrevious());
 
         _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add("Check for DCS update", null, (_, _) => CheckForDcsUpdate()).Enabled = !busy && _config != null;
         _menu.Items.Add("Edit config", null, (_, _) => OpenFile(_configPath));
         _menu.Items.Add("Reload config", null, (_, _) => LoadConfig(showSuccess: true)).Enabled = !busy;
         _menu.Items.Add("Open log", null, (_, _) => { if (Log.CurrentFile != null) OpenFile(Log.CurrentFile); });

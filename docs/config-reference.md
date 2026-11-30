@@ -94,6 +94,12 @@ With `restore: true`, the exe path and command line are captured before stopping
 Use `sync` in both preFlight and postFlight so changes made in game, via DCS Updater or in the preset file all carry through.
 The file being overwritten is backed up to `%LOCALAPPDATA%\RampStart\backups` first. Nothing is copied if the files already match.
 
+### `dcsUpdateCheck`
+Compares the installed version (`autoupdate.cfg` in `dcs.installPath`) with the latest stable version on updates.digitalcombatsimulator.com. It never updates by itself.
+`onUpdate`: `ask` (default) shows Fly anyway / Update DCS now / Cancel flight. "Update DCS now" ends the session, so teardown still runs, and opens the DCS updater, where you confirm. `notify` shows a notification and carries on.
+`url`: the page to read. Only the `release` branch is covered. On any other branch, or if the page can't be reached, it logs a warning and the flight continues.
+Put it first in `preFlight`, so cancelling leaves nothing to undo.
+
 ### `group`
 `ref`.
 
