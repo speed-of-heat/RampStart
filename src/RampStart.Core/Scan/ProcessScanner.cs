@@ -19,9 +19,25 @@ public sealed record ScanEntry(
 /// </summary>
 public static class ProcessScanner
 {
-    private static readonly HashSet<string> AlwaysHide = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// Never offered, wherever they live: closing these breaks the desktop, input, audio or the GPU driver.
+    /// (Most are also caught by the %WINDIR% / unreadable-path rules; this is the safety net.)
+    /// </summary>
+    private static readonly HashSet<string> NeverClose = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Idle", "System", "Registry", "Memory Compression", "Secure System", "RampStart",
+        // kernel / session
+        "Idle", "System", "Registry", "Memory Compression", "Secure System", "smss", "csrss", "wininit",
+        "winlogon", "services", "lsass", "LsaIso", "fontdrvhost", "dwm",
+        // shell and its helpers
+        "explorer", "sihost", "ctfmon", "taskhostw", "RuntimeBroker", "ShellExperienceHost", "ShellHost",
+        "StartMenuExperienceHost", "SearchHost", "SearchApp", "TextInputHost", "ApplicationFrameHost",
+        "LockApp", "SystemSettings", "Widgets", "WidgetService", "dllhost", "conhost", "OpenConsole",
+        "audiodg", "SecurityHealthSystray", "smartscreen", "UserOOBEBroker", "CrossDeviceResume",
+        // GPU / audio driver user-mode parts
+        "NVDisplay.Container", "nvcontainer", "NVIDIA Web Helper", "nvsphelper64", "RtkAudUService64",
+        "RAVBg64", "AMDRSServ", "atieclxx", "amdfendrsr",
+        // ourselves
+        "RampStart",
     };
 
     public static async Task<List<ScanEntry>> ScanAsync(RampConfig? config, CancellationToken ct = default)
@@ -38,9 +54,11 @@ public static class ProcessScanner
         {
             try
             {
-                if (p.SessionId != session || AlwaysHide.Contains(p.ProcessName)) { p.Dispose(); continue; }
-                if (paths.TryGetValue(p.Id, out var path) && path != null &&
-                    path.StartsWith(winDir, StringComparison.OrdinalIgnoreCase)) { p.Dispose(); continue; }
+                if (p.SessionId != session || NeverClose.Contains(p.ProcessName)) { p.Dispose(); continue; }
+                var path = ProcessHelper.GetImagePath(p.Id) ?? paths.GetValueOrDefault(p.Id);
+                // No readable path = protected/system process (or another account's): never ours to close.
+                if (path is null || path.StartsWith(winDir, StringComparison.OrdinalIgnoreCase)) { p.Dispose(); continue; }
+                paths[p.Id] = path;
                 candidates.Add(p);
                 try { cpuStart[p.Id] = p.TotalProcessorTime; } catch { /* elevated: no CPU figure */ }
             }
@@ -76,7 +94,7 @@ public static class ProcessScanner
             finally { p.Dispose(); }
         }
 
-        return groups.Select(kv =>
+        var result = groups.Select(kv =>
         {
             var a = kv.Value;
             string? desc = null;
@@ -88,6 +106,12 @@ public static class ProcessScanner
         })
         .OrderByDescending(e => e.VramBytes).ThenByDescending(e => e.RamBytes)
         .ToList();
+
+        Log.Info($"Scan: {result.Count} apps");
+        foreach (var e in result)
+            Log.Info($"  {e.Name,-32} vram {e.VramBytes / (1 << 20),6} MB  ram {e.RamBytes / (1 << 20),6} MB  " +
+                     $"cpu {(e.CpuPercent is { } c ? $"{c,5:0.0}%" : "    ?")}  x{e.Instances}{(e.Elevated ? "  admin" : "")}{(e.InConfig ? "  in-config" : "")}  {e.Path}");
+        return result;
     }
 
     /// <summary>Every process name the config already starts, stops or watches.</summary>

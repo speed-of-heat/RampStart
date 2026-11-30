@@ -118,6 +118,23 @@ public static class ProcessHelper
         finally { NativeMethods.CloseHandle(h); }
     }
 
+    /// <summary>
+    /// Full exe path via QueryFullProcessImageName. Works for the user's own processes, elevated or not;
+    /// returns null for protected/system processes (csrss, dwm, ...) that can't even be queried.
+    /// </summary>
+    public static string? GetImagePath(int pid)
+    {
+        var h = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            var sb = new System.Text.StringBuilder(1024);
+            var size = sb.Capacity;
+            return NativeMethods.QueryFullProcessImageName(h, 0, sb, ref size) ? sb.ToString(0, size) : null;
+        }
+        finally { NativeMethods.CloseHandle(h); }
+    }
+
     /// <summary>Warn once per call if we're unelevated and the target is elevated.</summary>
     private static void WarnIfElevated(string name, Process[] procs, string what)
     {
