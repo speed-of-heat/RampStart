@@ -1,9 +1,9 @@
 # Icon
 
-Original artwork: a generic aircraft ground start cart ("huffer") on a coloured tile.
+Original artwork of an A/M32A-60-style ground start cart ("huffer") on a coloured tile: hose coils on top, red body stripes, and the yellow caution fuel tank between the wheels.
 
 * `huffer.svg.tmpl`: full drawing, used at 32 px and above
-* `huffer-small.svg.tmpl`: simplified drawing for 16–24 px (no hose loop, panel lines or tow ring)
+* `huffer-small.svg.tmpl`: simplified drawing for 16–24 px (one red stripe and the yellow tank; no hose loop or tow ring)
 
 `{BG}` is the tile colour for each tray state:
 

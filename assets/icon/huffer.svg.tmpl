@@ -7,26 +7,29 @@
     <!-- control box on top -->
     <rect x="66" y="52" width="38" height="34" rx="4"/>
     <!-- main body -->
-    <rect x="44" y="84" width="168" height="78" rx="8"/>
+    <rect x="44" y="84" width="168" height="74" rx="8"/>
     <!-- chassis -->
-    <rect x="58" y="160" width="140" height="12"/>
+    <rect x="58" y="156" width="140" height="10"/>
     <!-- tow bar + ring -->
-    <path d="M196 166 L234 158" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/>
-    <circle cx="236" cy="157" r="9" fill="none" stroke="#ffffff" stroke-width="6"/>
+    <path d="M196 162 L232 154" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="236" cy="153" r="9" fill="none" stroke="#ffffff" stroke-width="6"/>
   </g>
-  <!-- wheels, with a tile-coloured gap so they stay separate from the body when small -->
-  <circle cx="88" cy="182" r="32" fill="{BG}"/>
-  <circle cx="170" cy="182" r="32" fill="{BG}"/>
-  <circle cx="88" cy="182" r="25" fill="#ffffff"/>
-  <circle cx="170" cy="182" r="25" fill="#ffffff"/>
-  <!-- details cut in tile colour -->
-  <g fill="{BG}" stroke="{BG}">
-    <circle cx="88" cy="182" r="9" stroke="none"/>
-    <circle cx="170" cy="182" r="9" stroke="none"/>
-    <path d="M100 92 V154 M154 92 V154" stroke-width="5" fill="none"/>
-    <rect x="112" y="136" width="30" height="12" rx="2" stroke="none"/>
-  </g>
+  <!-- red vertical stripes on the body panels -->
+  <rect x="98" y="94" width="7" height="54" fill="#D9342B"/>
+  <rect x="152" y="94" width="7" height="54" fill="#D9342B"/>
+  <!-- hose coil sections -->
+  <path d="M136 62 V80 M160 62 V80 M184 62 V80" stroke="{BG}" stroke-width="3"/>
+  <!-- yellow CAUTION FUEL TANK slung between the wheels -->
+  <rect x="110" y="160" width="38" height="36" rx="3" fill="#F2C21B" stroke="{BG}" stroke-width="3"/>
+  <path d="M117 172 H141 M117 181 H141" stroke="#3A3A3A" stroke-width="3" stroke-linecap="round"/>
+  <!-- wheels, with a tile-coloured gap so they stay separate when small -->
+  <circle cx="76" cy="184" r="31" fill="{BG}"/>
+  <circle cx="182" cy="184" r="31" fill="{BG}"/>
+  <circle cx="76" cy="184" r="24" fill="#ffffff"/>
+  <circle cx="182" cy="184" r="24" fill="#ffffff"/>
+  <circle cx="76" cy="184" r="8" fill="{BG}"/>
+  <circle cx="182" cy="184" r="8" fill="{BG}"/>
   <!-- hose loop hanging off the side -->
-  <path d="M52 92 C 26 104, 22 150, 40 168 C 48 176, 56 168, 50 158"
+  <path d="M52 92 C 26 104, 22 150, 40 166 C 46 172, 52 168, 50 160"
         fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
 </svg>
