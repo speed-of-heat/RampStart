@@ -1,7 +1,5 @@
 using System.Diagnostics;
-using System.Drawing.Drawing2D;
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using RampStart.Core;
 using RampStart.Core.Config;
@@ -28,7 +26,7 @@ internal sealed class TrayContext : ApplicationContext
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _menu.Opening += (_, _) => RebuildMenu();
 
-        foreach (var s in Enum.GetValues<SessionState>()) _icons[s] = MakeIcon(ColourFor(s));
+        foreach (var s in Enum.GetValues<SessionState>()) _icons[s] = LoadStateIcon(s);
 
         _tray = new NotifyIcon
         {
@@ -285,34 +283,19 @@ internal sealed class TrayContext : ApplicationContext
         else k.DeleteValue("RampStart", throwOnMissingValue: false);
     }
 
-    private static Color ColourFor(SessionState s) => s switch
+    /// <summary>Huffer icon tinted by state: grey idle, amber pre-flight, green in flight, blue restoring.</summary>
+    private static Icon LoadStateIcon(SessionState s)
     {
-        SessionState.Idle => Color.FromArgb(96, 104, 112),
-        SessionState.PreFlight or SessionState.LaunchingDcs or SessionState.WaitingForDcs => Color.FromArgb(214, 140, 20),
-        SessionState.InFlight => Color.FromArgb(40, 160, 70),
-        _ => Color.FromArgb(40, 110, 200),
-    };
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr handle);
-
-    private static Icon MakeIcon(Color colour)
-    {
-        using var bmp = new Bitmap(32, 32);
-        using (var g = Graphics.FromImage(bmp))
+        var name = s switch
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            g.Clear(Color.Transparent);
-            using var b = new SolidBrush(colour);
-            g.FillEllipse(b, 1, 1, 30, 30);
-            using var f = new Font("Segoe UI", 18, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString("R", f, Brushes.White, new RectangleF(0, 0, 32, 32), sf);
-        }
-        var h = bmp.GetHicon();
-        try { return (Icon)Icon.FromHandle(h).Clone(); }
-        finally { DestroyIcon(h); }
+            SessionState.Idle => "idle",
+            SessionState.PreFlight or SessionState.LaunchingDcs or SessionState.WaitingForDcs => "preflight",
+            SessionState.InFlight => "inflight",
+            _ => "restore",
+        };
+        using var stream = typeof(TrayContext).Assembly.GetManifestResourceStream($"RampStart.Icons.huffer-{name}.ico")
+                           ?? throw new InvalidOperationException($"Missing icon resource huffer-{name}.ico");
+        return new Icon(stream, SystemInformation.SmallIconSize);
     }
 
     protected override void Dispose(bool disposing)

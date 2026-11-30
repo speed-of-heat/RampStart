@@ -13,10 +13,16 @@
     <Version>0.1.0</Version>
     <!-- Run on .NET 9+ if the .NET 8 desktop runtime isn't installed -->
     <RollForward>Major</RollForward>
+    <ApplicationIcon>RampStart.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\RampStart.Core\RampStart.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Tray icons per session state; source art in assets/icon -->
+    <EmbeddedResource Include="Icons\*.ico" LogicalName="RampStart.Icons.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
