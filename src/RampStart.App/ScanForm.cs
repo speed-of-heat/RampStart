@@ -26,7 +26,7 @@ internal sealed class ScanForm : Form
     private readonly Button _refresh = new() { Text = "Refresh", AutoSize = true };
     private readonly Button _add = new() { Text = $"Add to {TargetGroup}", AutoSize = true, Enabled = false };
     private readonly Button _remove = new() { Text = $"Remove from {TargetGroup}", AutoSize = true, Enabled = false };
-    private readonly Button _close = new() { Text = "Done", AutoSize = true, DialogResult = DialogResult.Cancel };
+    private readonly Button _close = new() { Text = "Done", AutoSize = true };
 
     private List<ScanEntry> _entries = new();
     private HashSet<string> _removable = new(StringComparer.OrdinalIgnoreCase);
@@ -81,6 +81,7 @@ internal sealed class ScanForm : Form
         _refresh.Click += async (_, _) => await ScanAsync();
         _add.Click += (_, _) => AddTicked();
         _remove.Click += (_, _) => RemoveTicked();
+        _close.Click += (_, _) => Close(); // modeless window: DialogResult alone doesn't close it
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false };
         buttons.Controls.AddRange(new Control[] { _close, _remove, _add, _refresh });
