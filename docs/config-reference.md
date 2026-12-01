@@ -66,6 +66,7 @@ Every action takes these keys:
 `process` or `processes: []`,
 `method`: `graceful` (WM_CLOSE to its windows) | `kill` | `scheduledTask` (+`taskName`),
 `timeoutSeconds` (10), `force` (kill if graceful times out; default false),
+`waitForIdleSeconds` (0, up to 600): first wait up to this long for the program to stop writing (under 64 KB/s for 3 s), for example a sync engine finishing an upload. If it's still busy at the end it's left running and the log says so,
 `restore`, `restorePath`, `restoreArguments`, `restoreTaskName`,
 `restoreWindow`: `minimized` (default), `hidden` (for tray apps such as Command Palette) or `normal`. Some apps ignore the start-up window style, so RampStart also minimises or hides the app's window for up to 15 s after relaunch.
 With `restore: true`, the exe path and command line are captured before stopping and used to relaunch it after the flight.

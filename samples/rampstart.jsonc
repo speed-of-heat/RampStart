@@ -29,6 +29,9 @@
         "command": "C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe", "arguments": "/shutdown",
         "undoArguments": "/background",   // restarts OneDrive after the flight, or after a crash via Restore
       },
+      // OneDrive's sync service outlives /shutdown, and OneDrive starts it again itself, so no restore.
+      // It's stopped once it has finished writing; if it's still busy after a minute it's left running.
+      { "type": "stop", "name": "OneDrive Sync Service", "process": "OneDrive.Sync.Service", "waitForIdleSeconds": 60, "method": "kill", "restore": false },
       {
         "type": "stop", "name": "Example: browser", "enabled": false,
         "processes": ["msedge", "chrome"], "restore": false,

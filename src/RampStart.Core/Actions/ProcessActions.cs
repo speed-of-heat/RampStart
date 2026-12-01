@@ -141,6 +141,15 @@ public sealed class StopAction : ActionBase
     public int TimeoutSeconds { get; set; } = 10;
     /// <summary>Kill it if a graceful close times out. Default off: it may be holding unsaved work.</summary>
     public bool Force { get; set; }
+    /// <summary>
+    /// Wait up to this long for it to stop writing before stopping it, for example a sync engine finishing
+    /// an upload. If it's still busy at the end it's left running. 0 = don't wait.
+    /// </summary>
+    public int WaitForIdleSeconds { get; set; }
+
+    /// <summary>Writes must stay below this rate for this long to count as idle.</summary>
+    private static readonly TimeSpan IdleQuiet = TimeSpan.FromSeconds(3);
+    private const long IdleBytesPerSecond = 64 * 1024;
 
     /// <summary>Relaunch after the flight using the captured path and command line.</summary>
     public bool Restore { get; set; }
@@ -170,6 +179,20 @@ public sealed class StopAction : ActionBase
             {
                 Log.Debug($"    {name} not running");
                 continue;
+            }
+
+            if (WaitForIdleSeconds > 0)
+            {
+                var started = DateTime.UtcNow;
+                if (!await ProcessHelper.WaitForWritesToSettleAsync(name, IdleQuiet,
+                        TimeSpan.FromSeconds(WaitForIdleSeconds), IdleBytesPerSecond, ctx.Token))
+                {
+                    Log.Warn($"    {name} still busy after {WaitForIdleSeconds}s; leaving it running");
+                    continue;
+                }
+                var waited = (DateTime.UtcNow - started).TotalSeconds;
+                if (waited > IdleQuiet.TotalSeconds + 1) Log.Info($"    {name} finished writing after {waited:0}s");
+                else Log.Debug($"    {name} idle");
             }
 
             var captured = Restore && RestoreTaskName is null
@@ -218,6 +241,7 @@ public sealed class StopAction : ActionBase
         if (!AllNames.Any()) yield return "needs \"process\" or \"processes\"";
         if (Method == CloseMethod.ScheduledTask && string.IsNullOrWhiteSpace(TaskName))
             yield return "method \"scheduledTask\" needs \"taskName\"";
+        if (WaitForIdleSeconds is < 0 or > 600) yield return "\"waitForIdleSeconds\" must be between 0 and 600";
     }
 }
 

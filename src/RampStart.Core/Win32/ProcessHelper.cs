@@ -77,6 +77,60 @@ public static class ProcessHelper
     }
 
     /// <summary>
+    /// Waits until this session's copies of a program have written less than
+    /// <paramref name="quietBytesPerSecond"/> for <paramref name="quiet"/>, for at most <paramref name="max"/>.
+    /// A trickle such as its own log lines counts as quiet; copying files doesn't. True once it's quiet or no
+    /// longer running; false if it was still busy at the deadline.
+    /// </summary>
+    public static async Task<bool> WaitForWritesToSettleAsync(string name, TimeSpan quiet, TimeSpan max,
+        long quietBytesPerSecond, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + max;
+        var allowance = (ulong)(quietBytesPerSecond * quiet.TotalSeconds);
+        var windowStart = DateTime.UtcNow;
+        var windowBase = BytesWritten(name);
+        while (windowBase is { } baseline)
+        {
+            if (DateTime.UtcNow - windowStart >= quiet) return true;
+            if (DateTime.UtcNow >= deadline) return false;
+            await Task.Delay(500, ct);
+            if (BytesWritten(name) is not { } now) return true; // gone
+            if (now < baseline || now - baseline > allowance)
+            {
+                // Busy, or a copy started or exited: start the quiet window again.
+                windowStart = DateTime.UtcNow;
+                windowBase = now;
+            }
+        }
+        return true; // not running
+    }
+
+    /// <summary>
+    /// Total bytes written so far by this session's copies of a program, or null if none is running. Counts
+    /// every write the process issues (files, and for most programs network sends too).
+    /// </summary>
+    private static ulong? BytesWritten(string name)
+    {
+        var procs = Find(name);
+        if (procs.Length == 0) return null;
+        ulong total = 0;
+        foreach (var p in procs)
+        {
+            using (p)
+            {
+                var h = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)p.Id);
+                if (h == IntPtr.Zero) continue;
+                try
+                {
+                    if (NativeMethods.GetProcessIoCounters(h, out var io)) total += io.WriteTransferCount;
+                }
+                finally { NativeMethods.CloseHandle(h); }
+            }
+        }
+        return total;
+    }
+
+    /// <summary>
     /// Capture how each running instance was started, so it can be relaunched after the flight.
     /// Uses WMI because Process.MainModule throws for elevated processes. This session only, so another
     /// account's copy is never relaunched as you.
