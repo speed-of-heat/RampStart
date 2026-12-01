@@ -21,6 +21,9 @@ internal sealed class TrayContext : ApplicationContext
     private readonly string _configPath;
     private RampConfig? _config;
     private ScanForm? _scanForm;
+    private FileSystemWatcher? _configWatcher;
+    private System.Windows.Forms.Timer? _reloadDebounce;
+    private bool _reloadPending;
 
     public TrayContext(StartupOptions opts)
     {
@@ -55,6 +58,7 @@ internal sealed class TrayContext : ApplicationContext
 
         _configPath = AppPaths.ResolveConfigPath(opts.ConfigPath);
         LoadConfig(showSuccess: false);
+        WatchConfig();
 
         _ = Task.Run(() => PipeServerLoop(_shutdown.Token));
 
@@ -120,6 +124,49 @@ internal sealed class TrayContext : ApplicationContext
             await SessionRunner.RestoreAsync(pending);
             _ui.Post(_ => Balloon("Restored", "Previous session restored.", false), null);
         });
+    }
+
+    /// <summary>
+    /// Reload automatically when the config file changes (editor save, Scan, or edits from elsewhere).
+    /// Deferred until the current session ends; errors go to a balloon rather than a blocking dialog.
+    /// </summary>
+    private void WatchConfig()
+    {
+        var dir = Path.GetDirectoryName(_configPath);
+        if (dir is null || !Directory.Exists(dir)) return;
+        _reloadDebounce = new System.Windows.Forms.Timer { Interval = 750 };
+        _reloadDebounce.Tick += (_, _) =>
+        {
+            _reloadDebounce.Stop();
+            if (_runner.IsBusy) { _reloadPending = true; Log.Info("Config changed; will reload after this session."); return; }
+            AutoReload();
+        };
+        _configWatcher = new FileSystemWatcher(dir, Path.GetFileName(_configPath))
+        {
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
+            EnableRaisingEvents = true,
+        };
+        FileSystemEventHandler changed = (_, _) => _ui.Post(_ => { _reloadDebounce.Stop(); _reloadDebounce.Start(); }, null);
+        _configWatcher.Changed += changed;
+        _configWatcher.Created += changed;
+        _configWatcher.Renamed += (_, _) => _ui.Post(_ => { _reloadDebounce.Stop(); _reloadDebounce.Start(); }, null);
+    }
+
+    private void AutoReload()
+    {
+        _reloadPending = false;
+        try
+        {
+            _config = ConfigLoader.Load(_configPath);
+            Log.Info($"Config changed on disk; reloaded ({_config.Profiles.Count} profiles)");
+            Balloon("Config reloaded", "Picked up changes to rampstart.jsonc.", false);
+        }
+        catch (Exception ex)
+        {
+            // Keep the last good config so a half-saved or broken edit doesn't stop you flying.
+            Log.Error("Config changed on disk but didn't load; keeping the previous version", ex);
+            Balloon("Config not reloaded", ex.Message.Length > 200 ? ex.Message[..200] + "…" : ex.Message, true);
+        }
     }
 
     private bool LoadConfig(bool showSuccess)
@@ -281,6 +328,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private void OnStateChanged(SessionState s)
     {
+        if (s == SessionState.Idle && _reloadPending) AutoReload();
         _tray.Icon = _icons[s];
         var text = s == SessionState.Idle ? "RampStart – idle" : $"RampStart – {Describe(s)} ({_runner.ActiveProfile})";
         _tray.Text = text.Length > 63 ? text[..63] : text;
@@ -390,6 +438,8 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (disposing)
         {
+            _configWatcher?.Dispose();
+            _reloadDebounce?.Dispose();
             _tray.Dispose();
             _menu.Dispose();
             foreach (var i in _icons.Values) i.Dispose();
