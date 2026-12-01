@@ -41,9 +41,12 @@ If the app or PC dies mid-flight, the next start offers **Restore previous sessi
   RampStart.exe --wait [profile]   pre-flight, then wait for DCS to be started some other way
   RampStart.exe --end              end the current session now
   RampStart.exe --restore          restore an unfinished session
+  RampStart.exe --exit             close the tray app (refused while a session is running)
   RampStart.exe --validate         check the config
   RampStart.exe --config <path>    use a specific config file
   ```
+
+  The running instance only accepts these from programs running under your own Windows account.
 
 * **Prepare & wait** lets you keep launching from DCS Updater during migration. Point the updater at
   `RampStart.exe --wait` instead of the .bat. Preset sync is newest-wins, so it copes with the updater

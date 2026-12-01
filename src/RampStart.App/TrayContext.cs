@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32;
 using RampStart.Core;
 using RampStart.Core.Config;
@@ -397,30 +398,98 @@ internal sealed class TrayContext : ApplicationContext
 
     // ---------- IPC (lets a Stream Deck button / shortcut run "RampStart.exe --fly") ----------
 
+    private const int MaxCommandBytes = 512; // "fly|<profile name>" is a few dozen
+    private static readonly TimeSpan CommandReadTimeout = TimeSpan.FromSeconds(5);
+    private static readonly HashSet<string> PipeCommands =
+        new(StringComparer.Ordinal) { "show", "fly", "wait", "end", "restore", "exit" };
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     private async Task PipeServerLoop(CancellationToken ct)
     {
+        var failures = 0;
         while (!ct.IsCancellationRequested)
         {
             try
             {
+                // CurrentUserOnly: only this Windows account can connect. FirstPipeInstance: never join a pipe
+                // something else created under our name first, whose permissions would then apply, not ours.
+                // (.NET already adds it when max instances is 1; it's explicit so it survives a change to that.)
                 await using var server = new NamedPipeServerStream(Program.PipeName, PipeDirection.In, 1,
-                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly | PipeOptions.FirstPipeInstance);
+                failures = 0;
                 await server.WaitForConnectionAsync(ct);
-                using var r = new StreamReader(server);
-                var line = await r.ReadLineAsync(ct);
-                if (string.IsNullOrWhiteSpace(line)) continue;
-                var parts = line.Split('|', 2);
-                var profile = parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null;
-                Log.Info($"Command received: {line}");
-                _ui.Post(_ => HandleCommand(parts[0], profile), null);
+                var message = await ReadCommandAsync(server, ct);
+                if (message is null) continue;
+                var (command, profile) = message.Value;
+                Log.Info(profile is null
+                    ? $"Command received: {command}"
+                    : $"Command received: {command} (profile \"{profile}\")");
+                _ui.Post(_ => HandleCommand(command, profile), null);
             }
-            catch (OperationCanceledException) { return; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception ex)
             {
+                // For example another program already holds the pipe name. Back off 1, 2, 4 … 30 s rather than spin.
                 Log.Error("Pipe server", ex);
-                await Task.Delay(1000, CancellationToken.None);
+                var delay = TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Min(failures++, 5)));
+                try { await Task.Delay(delay, ct); }
+                catch (OperationCanceledException) { return; }
             }
         }
+    }
+
+    /// <summary>
+    /// Reads one "command|profile" message. Anything too long, too slow, not text, containing control
+    /// characters or not a known command is dropped and logged without its content.
+    /// </summary>
+    private static async Task<(string Command, string? Profile)?> ReadCommandAsync(PipeStream pipe, CancellationToken ct)
+    {
+        var buffer = new byte[MaxCommandBytes + 1]; // one byte over the cap is enough to know it's too long
+        var length = 0;
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            timeout.CancelAfter(CommandReadTimeout);
+            try
+            {
+                // Read until the sender closes its end (ours sends one line and closes), so the pipe is free
+                // again before the next listener starts.
+                int read;
+                while (length < buffer.Length && (read = await pipe.ReadAsync(buffer.AsMemory(length), timeout.Token)) > 0)
+                    length += read;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                Log.Warn($"Ignored a command: the sender took longer than {CommandReadTimeout.TotalSeconds:0} s");
+                return null;
+            }
+        }
+        if (length > MaxCommandBytes)
+        {
+            Log.Warn($"Ignored a command longer than {MaxCommandBytes} bytes");
+            return null;
+        }
+
+        string text;
+        try { text = StrictUtf8.GetString(buffer, 0, length).TrimStart('\uFEFF').TrimEnd('\r', '\n'); }
+        catch (DecoderFallbackException)
+        {
+            Log.Warn("Ignored a command that isn't valid text");
+            return null;
+        }
+        if (text.Length == 0) return null;
+        if (text.Any(char.IsControl)) // nothing legitimate needs them, and they could forge lines in the log
+        {
+            Log.Warn("Ignored a command containing control characters");
+            return null;
+        }
+        var parts = text.Split('|', 2);
+        if (!PipeCommands.Contains(parts[0]))
+        {
+            Log.Warn("Ignored an unknown command");
+            return null;
+        }
+        return (parts[0], parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null);
     }
 
     // ---------- helpers ----------

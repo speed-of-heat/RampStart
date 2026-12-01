@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Security.Principal;
 using RampStart.Core;
 using RampStart.Core.Config;
 
@@ -121,12 +122,19 @@ internal static class Program
         Process.Start(explorer, $"\"{Environment.ProcessPath}\"")?.Dispose();
     }
 
+    /// <summary>
+    /// Passes a command to the copy that's already running. Another account could create a pipe with our name
+    /// before RampStart does, so: only send to a pipe this account created, and only let the other end
+    /// identify us, never act as us.
+    /// </summary>
     private static bool SendToRunningInstance(string message)
     {
         try
         {
-            using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
+            using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out,
+                PipeOptions.None, TokenImpersonationLevel.Identification);
             client.Connect(3000);
+            if (!CreatedByThisAccount(client)) return false;
             using var w = new StreamWriter(client) { AutoFlush = true };
             w.WriteLine(message);
             return true;
@@ -135,5 +143,19 @@ internal static class Program
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// RampStart's pipe is owned by this account, or by Administrators when RampStart runs as admin (Windows
+    /// makes Administrators the owner of what an elevated process creates). Only an admin can create a pipe
+    /// owned by another account or by Administrators. .NET's own CurrentUserOnly check on the client also
+    /// insists both ends have the same elevation, which would stop an admin window passing a command to a
+    /// normal RampStart; this one doesn't.
+    /// </summary>
+    private static bool CreatedByThisAccount(PipeStream pipe)
+    {
+        var owner = pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
+        using var me = WindowsIdentity.GetCurrent();
+        return owner is not null && (owner == me.User || owner == me.Owner);
     }
 }
