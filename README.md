@@ -126,6 +126,13 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
 - [ ] Power plan / timer resolution / Process Lasso profile actions
 - [ ] Per-session summary: what was stopped, started, restored, and how long it took
 - [ ] JSON schema for editor autocomplete
+- [ ] Release pipeline, for sharing RampStart: separate build from install
+  - GitHub Actions builds on version tags (1.0.0, 1.0.1…) and publishes GitHub Releases with checksums
+  - per-user installer with no admin needed (Velopack): Start menu and uninstall entries
+  - update checks that only notify, and never update during a session
+  - protect version tags with a GitHub ruleset, so only the owner can cut a release
+  - decide on code signing (unsigned installers show a SmartScreen warning)
+  - keep `scripts/Publish-RampStart.ps1` as the quick dev install
 
 ## Licence
 
