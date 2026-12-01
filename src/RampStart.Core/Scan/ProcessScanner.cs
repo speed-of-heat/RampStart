@@ -70,7 +70,7 @@ public static class ProcessScanner
     {
         var inConfig = config is null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : ReferencedProcessNames(config);
         var configDirs = config is null ? new List<string>() : ReferencedDirectories(config);
-        var session = Process.GetCurrentProcess().SessionId;
+        var session = ProcessHelper.CurrentSession;
         var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var (paths, parents) = ReadProcessTable();
 
@@ -97,13 +97,22 @@ public static class ProcessScanner
         var vram = ReadDedicatedVram();
         var elapsedMs = sw.Elapsed.TotalMilliseconds;
 
+        // Processes are grouped by name, except embedded runtimes: WebView2 and friends are shared by many
+        // apps, so each host gets its own group rather than one "msedgewebview2" for the whole PC.
+        var nameOf = new Dictionary<int, string>();
+        foreach (var p in candidates)
+            try { nameOf[p.Id] = p.ProcessName; } catch { /* exited */ }
+
         var groups = new Dictionary<string, Acc>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in candidates)
         {
             try
             {
-                if (!groups.TryGetValue(p.ProcessName, out var a))
-                    groups[p.ProcessName] = a = new Acc { Path = paths.GetValueOrDefault(p.Id) };
+                var procName = p.ProcessName;
+                var host = Embedded.Contains(procName) ? HostOf(p.Id, parents, nameOf) : null;
+                var key = host is null ? procName : procName + HostSeparator + host;
+                if (!groups.TryGetValue(key, out var a))
+                    groups[key] = a = new Acc { Name = procName, Host = host, Path = paths.GetValueOrDefault(p.Id) };
                 a.Pids.Add(p.Id);
                 a.Ram += p.WorkingSet64;
                 a.Vram += vram.GetValueOrDefault(p.Id);
@@ -123,25 +132,33 @@ public static class ProcessScanner
 
         var owners = FindOwners(groups, parents);
 
-        ScanEntry Make(string name, bool topLevel)
+        // One row from one or more groups with the same process name (an app whose modules each host their
+        // own WebView2 shows a single "msedgewebview2" helper row).
+        ScanEntry Make(IReadOnlyList<string> keys, bool topLevel)
         {
-            var a = groups[name];
+            var parts = keys.Select(k => groups[k]).ToList();
+            var a = parts[0];
+            var pids = parts.SelectMany(x => x.Pids).ToList();
+            var ram = parts.Sum(x => x.Ram);
+            var vramBytes = parts.Sum(x => x.Vram);
+            double? cpu = parts.All(x => x.Cpu is null) ? null : parts.Sum(x => x.Cpu ?? 0);
             string? desc = null;
             try { if (a.Path != null) desc = FileVersionInfo.GetVersionInfo(a.Path).FileDescription; } catch { }
             var elevated = false;
             if (topLevel)
-                try { elevated = !Environment.IsPrivilegedProcess && ProcessHelper.IsElevated(a.Pids[0]); } catch { }
-            var managed = inConfig.Contains(name) ||
+                try { elevated = !Environment.IsPrivilegedProcess && ProcessHelper.IsElevated(pids[0]); } catch { }
+            var managed = inConfig.Contains(a.Name) ||
                           (a.Path != null && configDirs.Any(d => a.Path.StartsWith(d, StringComparison.OrdinalIgnoreCase)));
-            return new ScanEntry(name, string.IsNullOrWhiteSpace(desc) ? null : desc.Trim(), a.Path, a.Pids.Count,
-                a.Vram, a.Ram, a.Cpu, elevated, managed) { Closable = !Embedded.Contains(name) };
+            return new ScanEntry(a.Name, string.IsNullOrWhiteSpace(desc) ? null : desc.Trim(), a.Path, pids.Count,
+                vramBytes, ram, cpu, elevated, managed) { Closable = !Embedded.Contains(a.Name) };
         }
 
         var result = groups.Keys.Where(n => !owners.ContainsKey(n))
-            .Select(root => Make(root, topLevel: true) with
+            .Select(root => Make(new[] { root }, topLevel: true) with
             {
                 Helpers = owners.Where(kv => kv.Value.Equals(root, StringComparison.OrdinalIgnoreCase))
-                    .Select(kv => Make(kv.Key, topLevel: false))
+                    .GroupBy(kv => groups[kv.Key].Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(g => Make(g.Select(kv => kv.Key).ToList(), topLevel: false))
                     .OrderByDescending(h => h.VramBytes).ThenByDescending(h => h.RamBytes)
                     .ToList(),
             })
@@ -161,10 +178,11 @@ public static class ProcessScanner
     }
 
     /// <summary>
-    /// helper name → top-level app name. A helper belongs to an app when
-    ///  (a) the app started it (walking up through same-name parents, e.g. WebView2 renderers → WebView2 → host)
-    ///      and it's installed in the app's folder, or it's an embedded runtime; or
-    ///  (b) it's installed in a subfolder of the app's folder (PowerToys\WinUI3Apps, OneDrive\&lt;version&gt;).
+    /// helper group → top-level app group. A helper belongs to an app when
+    ///  (a) it's an embedded runtime grouped under the app that hosts it (see <see cref="HostOf"/>); or
+    ///  (b) the app started it (walking up through same-name parents) and it's installed in the app's folder,
+    ///      or it's an embedded runtime whose host wasn't found; or
+    ///  (c) it's installed in a subfolder of the app's folder (PowerToys\WinUI3Apps, OneDrive\&lt;version&gt;).
     /// Folders that are just install roots (Program Files, AppData, a drive root, ...) never count, so apps
     /// launched *from* Stream Deck or a terminal aren't filed under them.
     /// </summary>
@@ -207,8 +225,13 @@ public static class ProcessScanner
         var direct = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in groups.Keys)
         {
+            if (groups[name].Host is { } host && groups.ContainsKey(host))
+            {
+                direct[name] = host;
+                continue;
+            }
             var parent = StartedBy(name);
-            if (parent != null && (Embedded.Contains(name) || IsUnder(name, parent)))
+            if (parent != null && (Embedded.Contains(groups[name].Name) || IsUnder(name, parent)))
             {
                 direct[name] = parent;
                 continue;
@@ -316,9 +339,34 @@ public static class ProcessScanner
     private sealed class Acc
     {
         public readonly List<int> Pids = new();
+        /// <summary>Process name. The group's key is the same, except for an embedded runtime split by host.</summary>
+        public string Name = "";
+        /// <summary>For an embedded runtime: the app hosting this group of its processes.</summary>
+        public string? Host;
         public string? Path;
         public long Ram, Vram;
         public double? Cpu;
+    }
+
+    /// <summary>Joins an embedded runtime's name and its host in a group key; can't occur in a process name.</summary>
+    private const string HostSeparator = "\u001F";
+
+    /// <summary>
+    /// The app an embedded runtime process belongs to: its nearest ancestor that isn't itself a runtime
+    /// (WebView2 renderer → WebView2 manager → olkBg). Null when that ancestor isn't one of the scanned
+    /// processes, for example a Windows component.
+    /// </summary>
+    private static string? HostOf(int pid, Dictionary<int, int> parents, Dictionary<int, string> nameOf)
+    {
+        var cur = pid;
+        for (var guard = 0; guard < 16; guard++)
+        {
+            if (!parents.TryGetValue(cur, out var pp) || pp == cur || !nameOf.TryGetValue(pp, out var parentName))
+                return null;
+            if (!Embedded.Contains(parentName)) return parentName;
+            cur = pp;
+        }
+        return null;
     }
 
     /// <summary>Exe path (when WMI can see it) and parent PID for every process.</summary>
