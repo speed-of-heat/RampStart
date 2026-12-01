@@ -12,7 +12,7 @@ public enum StartWindow { Normal, Minimized, Hidden }
 
 /// <summary>
 /// Base for every config action. To add a new kind of action: subclass this, give it
-/// [RampType("yourName")], and either add it to RampStart.Core or drop the DLL into the plugins folder.
+/// [RampType("yourName")] and add it to RampStart.Core (RampStart loads no external DLLs).
 /// Public settable properties become config keys (camelCase).
 /// </summary>
 public abstract class ActionBase

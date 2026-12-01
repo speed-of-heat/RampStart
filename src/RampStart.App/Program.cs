@@ -105,7 +105,7 @@ internal static class Program
             "RampStart is running as administrator",
             "Everything it starts will run as administrator too: DCS, VoiceAttack, OpenKneeboard and the rest. " +
             "OpenKneeboard and OpenTabletDriver refuse to run that way, and anything able to change RampStart's " +
-            "config, plugins or session files could then run programs as administrator.\n\n" +
+            "config or session files could then run programs as administrator.\n\n" +
             "This usually means it was started from an admin PowerShell window, or by a program running as " +
             "administrator (Stream Deck, for example)." + request,
             "Restart as normal user (recommended)", "Continue as administrator");

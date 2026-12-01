@@ -42,8 +42,6 @@ public sealed class GeneralSettings
 {
     /// <summary>Tray balloon notifications for phase changes.</summary>
     public bool Notifications { get; set; } = true;
-    /// <summary>Folder scanned for extra action/condition types (*.dll). Supports %VARS%.</summary>
-    public string PluginsFolder { get; set; } = @"%APPDATA%\RampStart\plugins";
 }
 
 public sealed class Profile

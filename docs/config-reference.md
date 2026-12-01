@@ -28,7 +28,6 @@ Keys are camelCase. Enum values are case-insensitive. Paths expand `%ENV%` varia
 | Key | Default | |
 |---|---|---|
 | `notifications` | true | Tray balloons. Warnings always show |
-| `pluginsFolder` | `%APPDATA%\RampStart\plugins` | DLLs with extra `[RampType]` classes |
 
 ### Profile
 

@@ -30,10 +30,6 @@ public static class ConfigLoader
     {
         if (!File.Exists(path)) throw new ConfigException($"Config file not found: {path}");
 
-        // Plugins must be registered before parsing so their "type" names resolve.
-        // Peek the plugins folder from the raw JSON without full deserialisation.
-        TypeRegistry.LoadPlugins(Environment.ExpandEnvironmentVariables(PeekPluginsFolder(path)));
-
         RampConfig? cfg;
         try
         {
@@ -52,27 +48,6 @@ public static class ConfigLoader
         if (errors.Count > 0)
             throw new ConfigException("Config problems:\n  • " + string.Join("\n  • ", errors));
         return cfg;
-    }
-
-    private static string PeekPluginsFolder(string path)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
-            {
-                CommentHandling = JsonCommentHandling.Skip,
-                AllowTrailingCommas = true,
-            });
-            foreach (var top in doc.RootElement.EnumerateObject())
-            {
-                if (!top.NameEquals("general")) continue;
-                foreach (var p in top.Value.EnumerateObject())
-                    if (string.Equals(p.Name, "pluginsFolder", StringComparison.OrdinalIgnoreCase))
-                        return p.Value.GetString() ?? "";
-            }
-        }
-        catch { /* the real parse will report the error */ }
-        return new GeneralSettings().PluginsFolder;
     }
 
     public static IEnumerable<string> Validate(RampConfig cfg)

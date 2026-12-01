@@ -78,7 +78,7 @@ public sealed class PowerPlanAction : ActionBase
 }
 ```
 
-Public settable properties become config keys. You can put the class in `RampStart.Core`, or build it into a separate DLL that references `RampStart.Core` and drop that into `%APPDATA%\RampStart\plugins\`.
+Public settable properties become config keys. Put the class in `RampStart.Core`: RampStart deliberately doesn't load code from separate DLLs.
 Add something to `ctx.Journal` if the action needs undoing after the flight.
 
 ## Build and install

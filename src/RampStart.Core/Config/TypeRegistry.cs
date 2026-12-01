@@ -12,14 +12,13 @@ public sealed class RampTypeAttribute(string name) : Attribute
 }
 
 /// <summary>
-/// Maps config "type" names to classes. Built-in types are discovered from this assembly;
-/// plugins are any DLLs in the plugins folder containing [RampType] classes.
+/// Maps config "type" names to the [RampType] classes in this assembly. RampStart deliberately loads no
+/// code from anywhere else: plugin DLLs were removed because nothing used them.
 /// </summary>
 public static class TypeRegistry
 {
     private static readonly Dictionary<string, Type> ActionTypes = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, Type> ConditionTypes = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HashSet<string> LoadedPluginPaths = new(StringComparer.OrdinalIgnoreCase);
     private static bool _builtInsLoaded;
 
     public static IReadOnlyDictionary<string, Type> Actions { get { EnsureBuiltIns(); return ActionTypes; } }
@@ -32,7 +31,7 @@ public static class TypeRegistry
         Scan(typeof(TypeRegistry).Assembly);
     }
 
-    public static void Scan(Assembly asm)
+    private static void Scan(Assembly asm)
     {
         foreach (var t in asm.GetTypes())
         {
@@ -41,25 +40,6 @@ public static class TypeRegistry
             {
                 if (typeof(ActionBase).IsAssignableFrom(t)) ActionTypes[attr.Name] = t;
                 else if (typeof(Condition).IsAssignableFrom(t)) ConditionTypes[attr.Name] = t;
-            }
-        }
-    }
-
-    public static void LoadPlugins(string folder)
-    {
-        EnsureBuiltIns();
-        if (!Directory.Exists(folder)) return;
-        foreach (var dll in Directory.EnumerateFiles(folder, "*.dll"))
-        {
-            if (!LoadedPluginPaths.Add(dll)) continue;
-            try
-            {
-                Scan(Assembly.LoadFrom(dll));
-                Log.Info($"Loaded plugin {Path.GetFileName(dll)}");
-            }
-            catch (Exception ex)
-            {
-                Log.Error($"Plugin {Path.GetFileName(dll)} failed to load", ex);
             }
         }
     }
