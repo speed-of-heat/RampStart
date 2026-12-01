@@ -209,8 +209,7 @@ public static class ProcessHelper
     /// <summary>Run a Task Scheduler task by name – the usual way to start/stop elevated things without UAC prompts.</summary>
     public static async Task RunScheduledTaskAsync(string taskName, CancellationToken ct)
     {
-        var schtasks = Path.Combine(Environment.SystemDirectory, "schtasks.exe");
-        var (code, output) = await RunHiddenAsync(schtasks, $"/run /tn \"{taskName}\"", TimeSpan.FromSeconds(30), ct);
+        var (code, output) = await RunHiddenAsync(SystemPrograms.Schtasks, $"/run /tn \"{taskName}\"", TimeSpan.FromSeconds(30), ct);
         if (code != 0)
             throw new InvalidOperationException($"schtasks /run \"{taskName}\" failed (exit {code}): {output.Trim()}");
     }

@@ -9,6 +9,7 @@ using RampStart.Core;
 using RampStart.Core.Config;
 using RampStart.Core.Dcs;
 using RampStart.Core.Engine;
+using RampStart.Core.Win32;
 
 namespace RampStart.App;
 
@@ -503,7 +504,7 @@ internal sealed class TrayContext : ApplicationContext
     private static void OpenFile(string path)
     {
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
-        catch { Process.Start("notepad.exe", $"\"{path}\""); }
+        catch { Process.Start(SystemPrograms.Notepad, $"\"{path}\""); }
     }
 
     private static bool IsAutostart()

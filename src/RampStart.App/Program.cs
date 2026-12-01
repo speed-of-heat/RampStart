@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using System.Security.Principal;
 using RampStart.Core;
 using RampStart.Core.Config;
+using RampStart.Core.Win32;
 
 namespace RampStart.App;
 
@@ -117,10 +118,7 @@ internal static class Program
 
     /// <summary>Explorer starts programs as the signed-in user without admin rights, whoever asks it to.</summary>
     private static void RestartAsNormalUser()
-    {
-        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-        Process.Start(explorer, $"\"{Environment.ProcessPath}\"")?.Dispose();
-    }
+        => Process.Start(SystemPrograms.Explorer, $"\"{Environment.ProcessPath}\"")?.Dispose();
 
     /// <summary>
     /// Passes a command to the copy that's already running. Another account could create a pipe with our name

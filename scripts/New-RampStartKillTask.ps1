@@ -17,7 +17,9 @@ param(
 
 if ($ProcessName -notmatch '\.exe$') { $ProcessName += '.exe' }
 
-$action    = New-ScheduledTaskAction -Execute 'taskkill.exe' -Argument "/IM `"$ProcessName`" /F"
+# Full path: a bare name makes Windows search for taskkill, and the task runs as admin.
+$taskkill  = Join-Path $env:SystemRoot 'System32\taskkill.exe'
+$action    = New-ScheduledTaskAction -Execute $taskkill -Argument "/IM `"$ProcessName`" /F"
 # S4U = "run whether user is logged on or not" without a stored password: the task runs in a
 # background session, so no console window flashes up. Fine for taskkill; don't use it for
 # tasks that start GUI apps (they'd be invisible).

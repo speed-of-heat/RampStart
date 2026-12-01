@@ -2,6 +2,7 @@ using System.Diagnostics;
 using RampStart.Core;
 using RampStart.Core.Config;
 using RampStart.Core.Scan;
+using RampStart.Core.Win32;
 
 namespace RampStart.App;
 
@@ -92,7 +93,7 @@ internal sealed class ScanForm : Form
         _list.DoubleClick += (_, _) =>
         {
             if (_list.SelectedItems.Count == 1 && _list.SelectedItems[0].Tag is Row { Entry.Path: { } p })
-                Process.Start("explorer.exe", $"/select,\"{p}\"")?.Dispose();
+                Process.Start(SystemPrograms.Explorer, $"/select,\"{p}\"")?.Dispose();
         };
 
         _refresh.Click += async (_, _) => await ScanAsync();

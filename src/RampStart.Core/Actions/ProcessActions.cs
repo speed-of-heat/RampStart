@@ -75,7 +75,7 @@ public sealed class LaunchAction : ActionBase
             case LaunchVia.Shell:
                 var target = ctx.Expand(Path);
                 if (target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
-                    Process.Start(new ProcessStartInfo("explorer.exe", target) { UseShellExecute = true })?.Dispose();
+                    Process.Start(new ProcessStartInfo(SystemPrograms.Explorer, target) { UseShellExecute = true })?.Dispose();
                 else
                     Process.Start(new ProcessStartInfo(target, ctx.Expand(Arguments)) { UseShellExecute = true })?.Dispose();
                 break;
