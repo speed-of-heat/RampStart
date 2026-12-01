@@ -27,5 +27,5 @@ $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGo
 if ($PSCmdlet.ShouldProcess($TaskName, "Register task killing $ProcessName")) {
     Register-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -Action $action `
         -Principal $principal -Settings $settings -Force | Out-Null
-    Write-Host "Created '$TaskName' → taskkill /IM `"$ProcessName`" /F (highest privileges, no window)"
+    Write-Host "Created '$TaskName' -> taskkill /IM `"$ProcessName`" /F (highest privileges, no window)"
 }

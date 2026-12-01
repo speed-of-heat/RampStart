@@ -3,7 +3,7 @@
     Builds RampStart and installs (or updates) it in one fixed place, then starts it.
 .DESCRIPTION
     Publishes a framework-dependent single-file RampStart.exe to -Destination
-    (default %LOCALAPPDATA%\Programs\RampStart – per-user, no admin needed).
+    (default %LOCALAPPDATA%\Programs\RampStart - per-user, no admin needed).
     A running RampStart is asked to exit first; that is refused while a session is
     running, so an update can never interrupt a flight.
     If "Start with Windows" is on, its registry entry is pointed at the new exe.
@@ -11,7 +11,7 @@
 
     Run it from a normal (non-admin) PowerShell window. It refuses to run as administrator:
     nothing in it needs admin, and an elevated build would run the repo's and NuGet packages'
-    build steps – and the RampStart it starts – with admin rights.
+    build steps - and the RampStart it starts - with admin rights.
 .EXAMPLE
     .\scripts\Publish-RampStart.ps1
 .EXAMPLE
@@ -36,12 +36,12 @@ $repo = Split-Path $PSScriptRoot -Parent
 $exe  = Join-Path $Destination 'RampStart.exe'
 
 # 1. Ask a running RampStart to exit. Use the installed exe at its known path, which hands "--exit" to the
-#    running copy over RampStart's pipe – never the path of whatever process happens to be called RampStart.
+#    running copy over RampStart's pipe - never the path of whatever process happens to be called RampStart.
 if (Get-Process RampStart -ErrorAction SilentlyContinue) {
     if (-not (Test-Path -LiteralPath $exe)) {
         throw 'RampStart is running but is not installed here yet. Exit it from the tray menu and run the script again.'
     }
-    Write-Host 'RampStart is running – asking it to exit...'
+    Write-Host 'RampStart is running - asking it to exit...'
     & $exe --exit
     $deadline = (Get-Date).AddSeconds(10)
     while ((Get-Process RampStart -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
