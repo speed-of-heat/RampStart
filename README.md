@@ -87,7 +87,7 @@ git pull
 .\scripts\Publish-RampStart.ps1
 ```
 
-This builds a single `RampStart.exe` into `%LOCALAPPDATA%\Programs\RampStart`, stopping and restarting a running copy first. It won't stop a running session. It also keeps **Start with Windows** pointing at the installed exe. Re-run it to update. Config and logs live elsewhere and are left alone.
+Run it from a normal (non-admin) PowerShell window: it refuses to run as administrator, because nothing in it needs admin rights. It builds a single `RampStart.exe` into `%LOCALAPPDATA%\Programs\RampStart`, stopping and restarting a running copy first. It won't stop a running session. It also keeps **Start with Windows** pointing at the installed exe. Re-run it to update. Config and logs live elsewhere and are left alone.
 
 For a plain development build, run `dotnet build -c Release`.
 
