@@ -445,18 +445,24 @@ internal sealed class TrayContext : ApplicationContext
     /// </summary>
     private static async Task<(string Command, string? Profile)?> ReadCommandAsync(PipeStream pipe, CancellationToken ct)
     {
-        var buffer = new byte[MaxCommandBytes + 1]; // one byte over the cap is enough to know it's too long
+        var buffer = new byte[MaxCommandBytes];
+        var scratch = new byte[256];
         var length = 0;
+        var tooLong = false;
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             timeout.CancelAfter(CommandReadTimeout);
             try
             {
                 // Read until the sender closes its end (ours sends one line and closes), so the pipe is free
-                // again before the next listener starts.
+                // again before the next listener starts. Anything past the cap is read and thrown away, so an
+                // oversized sender sees a normal close rather than a broken pipe.
                 int read;
-                while (length < buffer.Length && (read = await pipe.ReadAsync(buffer.AsMemory(length), timeout.Token)) > 0)
-                    length += read;
+                while ((read = await pipe.ReadAsync(length < buffer.Length ? buffer.AsMemory(length) : scratch.AsMemory(), timeout.Token)) > 0)
+                {
+                    if (length < buffer.Length) length += read;
+                    else tooLong = true;
+                }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
@@ -464,7 +470,7 @@ internal sealed class TrayContext : ApplicationContext
                 return null;
             }
         }
-        if (length > MaxCommandBytes)
+        if (tooLong)
         {
             Log.Warn($"Ignored a command longer than {MaxCommandBytes} bytes");
             return null;
