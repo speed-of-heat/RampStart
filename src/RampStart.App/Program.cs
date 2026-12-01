@@ -100,6 +100,7 @@ internal static class Program
     {
         var request = opts.Command is { } c ? $"\n\nIf you restart, repeat your \"{c}\" request once RampStart is back." : "";
         var choice = TrayContext.ShowChoice(
+            TaskDialogIcon.ShieldWarningYellowBar, // Windows' own "security warning" style: yellow bar and shield
             "RampStart is running as administrator",
             "Everything it starts will run as administrator too: DCS, VoiceAttack, OpenKneeboard and the rest. " +
             "OpenKneeboard and OpenTabletDriver refuse to run that way, and anything able to change RampStart's " +

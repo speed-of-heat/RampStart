@@ -242,7 +242,10 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     /// <summary>Modal choice on top of everything (the tray app has no window of its own). Returns the button index.</summary>
-    internal static int ShowChoice(string heading, string text, params string[] buttons)
+    internal static int ShowChoice(string heading, string text, params string[] buttons) =>
+        ShowChoice(TaskDialogIcon.Information, heading, text, buttons);
+
+    internal static int ShowChoice(TaskDialogIcon icon, string heading, string text, params string[] buttons)
     {
         using var owner = new Form
         {
@@ -257,7 +260,7 @@ internal sealed class TrayContext : ApplicationContext
             Caption = "RampStart",
             Heading = heading,
             Text = text,
-            Icon = TaskDialogIcon.Information,
+            Icon = icon,
             AllowCancel = false,
             DefaultButton = btns[0],
         };
