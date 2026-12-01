@@ -175,7 +175,10 @@
         // :StartTobiiGameHub
         {
           "type": "launch", "name": "Tobii Game Hub",
-          "path": "%LOCALAPPDATA%\\TobiiGameHub\\current\\TobiiGameHub.exe",
+          "path": "%LOCALAPPDATA%\\TobiiGameHub\\app-4.3.0-ci1\\TobiiGameHub.exe",
+          // Tobii ticket 179790: 4.4.1 crashes if DCS starts while it loads. Pinned to 4.3.0, started directly
+          // (not via the stub, which picks the newest app-* folder) with updates switched off.
+          "arguments": "updateUri=\"\"",
           // Game Hub crashes (NullReferenceException in ApplicationActivationTracker) if DCS starts
           // while it is still initialising – ~6s on a cold start. Give it time before DCS launches.
           "waitAfterSeconds": 10,
