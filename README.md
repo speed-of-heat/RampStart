@@ -93,7 +93,9 @@ For a plain development build, run `dotnet build -c Release`.
 
 ## Elevation
 
-RampStart runs unelevated. Windows won't let an unelevated app close or kill an elevated one: WM_CLOSE is dropped (UIPI) and Kill is denied. RampStart logs a warning when that happens.
+RampStart never needs admin rights, and everything it starts inherits whatever rights it has. If it is started as administrator (from an admin PowerShell window, say, or by an elevated Stream Deck), it says so at startup and offers to restart itself as a normal user. If you choose to continue, the tray tooltip shows **[ADMIN]** and the menu shows a warning for as long as it runs.
+
+Windows won't let an unelevated app close or kill an elevated one: WM_CLOSE is dropped (UIPI) and Kill is denied. RampStart logs a warning when that happens.
 
 For elevated apps (VoiceAttack, MOZA Cockpit, Varjo Base), use scheduled tasks set to "Run with highest privileges":
 

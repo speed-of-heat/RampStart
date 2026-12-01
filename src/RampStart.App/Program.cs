@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using RampStart.Core;
 using RampStart.Core.Config;
@@ -72,13 +73,51 @@ internal static class Program
 
         using var mutex = new Mutex(true, MutexName, out var isFirst);
         if (!isFirst)
-            return SendToRunningInstance(opts.ToPipeMessage()) ? 0 : 1;
+            return SendToRunningInstance(opts.ToPipeMessage()) ? 0 : 1; // just passes a command on; runs nothing itself
         if (opts.Command == "exit") return 0; // nothing running to exit
 
         Log.Initialise();
         Log.Info($"RampStart {Application.ProductVersion} starting{(Environment.IsPrivilegedProcess ? " (ELEVATED)" : "")}");
+
+        if (Environment.IsPrivilegedProcess && UserWantsNormalRestart(opts))
+        {
+            // Let go of the single-instance lock first, or the new copy would hand over to us and quit.
+            mutex.ReleaseMutex();
+            mutex.Dispose();
+            RestartAsNormalUser();
+            return 0;
+        }
+
         Application.Run(new TrayContext(opts));
         return 0;
+    }
+
+    /// <summary>
+    /// RampStart never needs admin rights, and everything it starts inherits them. When it has been started
+    /// as admin, say so plainly and let the user choose. Returns true for "restart as a normal user".
+    /// </summary>
+    private static bool UserWantsNormalRestart(StartupOptions opts)
+    {
+        var request = opts.Command is { } c ? $"\n\nIf you restart, repeat your \"{c}\" request once RampStart is back." : "";
+        var choice = TrayContext.ShowChoice(
+            "RampStart is running as administrator",
+            "Everything it starts will run as administrator too: DCS, VoiceAttack, OpenKneeboard and the rest. " +
+            "OpenKneeboard and OpenTabletDriver refuse to run that way, and anything able to change RampStart's " +
+            "config, plugins or session files could then run programs as administrator.\n\n" +
+            "This usually means it was started from an admin PowerShell window, or by a program running as " +
+            "administrator (Stream Deck, for example)." + request,
+            "Restart as normal user (recommended)", "Continue as administrator");
+        Log.Warn(choice == 0
+            ? "Running as administrator: restarting as a normal user."
+            : "Running as administrator: user chose to continue.");
+        return choice == 0;
+    }
+
+    /// <summary>Explorer starts programs as the signed-in user without admin rights, whoever asks it to.</summary>
+    private static void RestartAsNormalUser()
+    {
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        Process.Start(explorer, $"\"{Environment.ProcessPath}\"")?.Dispose();
     }
 
     private static bool SendToRunningInstance(string message)

@@ -36,7 +36,7 @@ internal sealed class TrayContext : ApplicationContext
         _tray = new NotifyIcon
         {
             Icon = _icons[SessionState.Idle],
-            Text = "RampStart – idle",
+            Text = AdminTag + "RampStart – idle",
             ContextMenuStrip = _menu,
             Visible = true,
         };
@@ -62,13 +62,8 @@ internal sealed class TrayContext : ApplicationContext
 
         _ = Task.Run(() => PipeServerLoop(_shutdown.Token));
 
-        if (Environment.IsPrivilegedProcess)
-        {
-            Log.Warn("Running as administrator: every app RampStart launches will be elevated too " +
-                     "(OpenKneeboard and OpenTabletDriver refuse to run that way). Restart RampStart normally.");
-            Balloon("Running as administrator",
-                "Apps RampStart starts will be elevated too, which OpenKneeboard and OpenTabletDriver don't support. Exit and start RampStart normally.", true);
-        }
+        // Running as admin was the user's explicit choice in the startup dialog (Program.UserWantsNormalRestart);
+        // keep it visible in the tooltip and at the top of the menu for as long as this copy runs.
 
         if (SessionJournal.LoadPending() is { } pending)
             Balloon("Unfinished session",
@@ -247,7 +242,7 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     /// <summary>Modal choice on top of everything (the tray app has no window of its own). Returns the button index.</summary>
-    private static int ShowChoice(string heading, string text, params string[] buttons)
+    internal static int ShowChoice(string heading, string text, params string[] buttons)
     {
         using var owner = new Form
         {
@@ -273,10 +268,24 @@ internal sealed class TrayContext : ApplicationContext
 
     // ---------- menu ----------
 
+    /// <summary>Prefix for the tray tooltip while running as administrator.</summary>
+    private static readonly string AdminTag = Environment.IsPrivilegedProcess ? "[ADMIN] " : "";
+
     private void RebuildMenu()
     {
         _menu.Items.Clear();
         var busy = _runner.IsBusy;
+
+        if (Environment.IsPrivilegedProcess)
+        {
+            _menu.Items.Add(new ToolStripLabel("⚠ Running as administrator")
+            {
+                ForeColor = Color.Firebrick,
+                Font = new Font(_menu.Font, FontStyle.Bold),
+                ToolTipText = "Everything RampStart starts runs as administrator. Exit and start RampStart normally.",
+            });
+            _menu.Items.Add(new ToolStripSeparator());
+        }
 
         if (busy)
         {
@@ -330,7 +339,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (s == SessionState.Idle && _reloadPending) AutoReload();
         _tray.Icon = _icons[s];
-        var text = s == SessionState.Idle ? "RampStart – idle" : $"RampStart – {Describe(s)} ({_runner.ActiveProfile})";
+        var text = AdminTag + (s == SessionState.Idle ? "RampStart – idle" : $"RampStart – {Describe(s)} ({_runner.ActiveProfile})");
         _tray.Text = text.Length > 63 ? text[..63] : text;
 
         if (_config?.General.Notifications == true && s is SessionState.InFlight or SessionState.Idle)
