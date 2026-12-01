@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using RampStart.Core;
 using RampStart.Core.Config;
@@ -31,7 +34,17 @@ internal sealed class TrayContext : ApplicationContext
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _menu.Opening += (_, _) => RebuildMenu();
 
-        foreach (var s in Enum.GetValues<SessionState>()) _icons[s] = LoadStateIcon(s);
+        foreach (var s in Enum.GetValues<SessionState>())
+        {
+            var icon = LoadStateIcon(s);
+            if (Environment.IsPrivilegedProcess)
+            {
+                // Running as admin (the user chose "Continue as administrator"): badge every state's icon.
+                _icons[s] = WithAdminBadge(icon);
+                icon.Dispose();
+            }
+            else _icons[s] = icon;
+        }
 
         _tray = new NotifyIcon
         {
@@ -432,6 +445,42 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     /// <summary>Huffer icon tinted by state: grey idle, amber pre-flight, green in flight, blue restoring.</summary>
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr handle);
+
+    /// <summary>
+    /// The state icon with a yellow warning triangle in the bottom-right corner. The dark outline keeps it
+    /// distinct on every tile colour (including amber) and on light or dark taskbars.
+    /// </summary>
+    private static Icon WithAdminBadge(Icon baseIcon)
+    {
+        var size = SystemInformation.SmallIconSize;
+        using var bmp = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawIcon(baseIcon, new Rectangle(0, 0, size.Width, size.Height));
+
+            float w = size.Width * 0.62f, h = w * 0.9f;
+            float x = size.Width - w, y = size.Height - h;
+            var triangle = new[] { new PointF(x + w / 2, y), new PointF(x + w, y + h), new PointF(x, y + h) };
+            using (var fill = new SolidBrush(Color.FromArgb(255, 200, 61)))
+                g.FillPolygon(fill, triangle);
+            using (var outline = new Pen(Color.FromArgb(40, 30, 0), Math.Max(1f, size.Width / 16f)) { LineJoin = LineJoin.Round })
+                g.DrawPolygon(outline, triangle);
+
+            // "!" – a bar and a dot
+            var cx = x + w / 2;
+            var bar = Math.Max(1.5f, w * 0.14f);
+            g.FillRectangle(Brushes.Black, cx - bar / 2, y + h * 0.32f, bar, h * 0.36f);
+            g.FillEllipse(Brushes.Black, cx - bar / 2, y + h * 0.74f, bar, bar);
+        }
+        var handle = bmp.GetHicon();
+        try { return (Icon)Icon.FromHandle(handle).Clone(); }
+        finally { DestroyIcon(handle); }
+    }
+
     private static Icon LoadStateIcon(SessionState s)
     {
         var name = s switch

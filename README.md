@@ -93,7 +93,7 @@ For a plain development build, run `dotnet build -c Release`.
 
 ## Elevation
 
-RampStart never needs admin rights, and everything it starts inherits whatever rights it has. If it is started as administrator (from an admin PowerShell window, say, or by an elevated Stream Deck), it says so at startup and offers to restart itself as a normal user. If you choose to continue, the tray tooltip shows **[ADMIN]** and the menu shows a warning for as long as it runs.
+RampStart never needs admin rights, and everything it starts inherits whatever rights it has. If it is started as administrator (from an admin PowerShell window, say, or by an elevated Stream Deck), it says so at startup and offers to restart itself as a normal user. If you choose to continue, the tray icon carries a yellow warning triangle, the tooltip shows **[ADMIN]** and the menu shows a warning for as long as it runs.
 
 Windows won't let an unelevated app close or kill an elevated one: WM_CLOSE is dropped (UIPI) and Kill is denied. RampStart logs a warning when that happens.
 
