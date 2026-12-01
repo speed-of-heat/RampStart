@@ -17,6 +17,15 @@ public sealed record ScanEntry(
     /// <summary>False for embedded runtimes (WebView2, Qt WebEngine, ...) that only go away with their host app.</summary>
     public bool Closable { get; init; } = true;
 
+    /// <summary>
+    /// What to call it: the file description, as Task Manager does ("Outlook Background" for olkBg), unless
+    /// there isn't one or it's just a file name ("SnippingTool.exe"), in which case the process name.
+    /// </summary>
+    public string DisplayName => Description is { Length: > 0 } d && !LooksLikeFileName(d) ? d : Name;
+
+    private static bool LooksLikeFileName(string s) =>
+        s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || s.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
+
     public long TotalVram => VramBytes + Helpers.Sum(h => h.VramBytes);
     public long TotalRam => RamBytes + Helpers.Sum(h => h.RamBytes);
     public int TotalInstances => Instances + Helpers.Sum(h => h.Instances);

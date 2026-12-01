@@ -53,8 +53,8 @@ internal sealed class ScanForm : Form
 
         foreach (var (name, width, align) in new (string, int, HorizontalAlignment)[]
                  {
-                     ("App", 170, HorizontalAlignment.Left),
-                     ("Description", 260, HorizontalAlignment.Left),
+                     ("App", 260, HorizontalAlignment.Left),
+                     ("Process", 170, HorizontalAlignment.Left),
                      ("VRAM", 85, HorizontalAlignment.Right),
                      ("RAM", 85, HorizontalAlignment.Right),
                      ("CPU", 60, HorizontalAlignment.Right),
@@ -168,8 +168,8 @@ internal sealed class ScanForm : Form
         var ticked = Ticked().Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         IEnumerable<ScanEntry> rows = _sortColumn switch
         {
-            0 => _entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase),
-            1 => _entries.OrderBy(e => e.Description ?? "~", StringComparer.OrdinalIgnoreCase),
+            0 => _entries.OrderBy(e => e.DisplayName, StringComparer.OrdinalIgnoreCase),
+            1 => _entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase),
             3 => _entries.OrderBy(e => e.TotalRam),
             4 => _entries.OrderBy(e => e.TotalCpu ?? -1),
             5 => _entries.OrderBy(e => e.TotalInstances),
@@ -188,8 +188,8 @@ internal sealed class ScanForm : Form
             var row = new Row(e, false);
             var item = new ListViewItem(new[]
             {
-                arrow + e.Name + (e.Helpers.Count > 0 ? $"  (+{e.Helpers.Count})" : ""),
-                e.Description ?? "",
+                arrow + e.DisplayName + (e.Helpers.Count > 0 ? $"  (+{e.Helpers.Count})" : ""),
+                e.Name,
                 e.TotalVram > 0 ? Fmt(e.TotalVram) : "–",
                 Fmt(e.TotalRam),
                 e.TotalCpu is { } c ? $"{c:0.0}%" : "?",
@@ -210,8 +210,8 @@ internal sealed class ScanForm : Form
             {
                 _list.Items.Add(new ListViewItem(new[]
                 {
-                    "        └ " + h.Name,
-                    h.Description ?? "",
+                    "        └ " + h.DisplayName,
+                    h.Name,
                     h.VramBytes > 0 ? Fmt(h.VramBytes) : "–",
                     Fmt(h.RamBytes),
                     h.CpuPercent is { } hc ? $"{hc:0.0}%" : "?",
@@ -222,7 +222,7 @@ internal sealed class ScanForm : Form
                 {
                     Tag = new Row(h, true),
                     ForeColor = SystemColors.GrayText,
-                    ToolTipText = $"{h.Path}\nPart of {e.Name}: closes and restarts with it.",
+                    ToolTipText = $"{h.Path}\nPart of {e.DisplayName}: closes and restarts with it.",
                 });
             }
         }
@@ -250,7 +250,7 @@ internal sealed class ScanForm : Form
     {
         var picked = Ticked().Where(e => e.InConfig && _removable.Contains(e.Name)).ToList();
         if (picked.Count == 0) return;
-        var list = string.Join("\n", picked.Select(e => $"  • {e.Name}"));
+        var list = string.Join("\n", picked.Select(e => $"  • {NameAndProcess(e)}"));
         if (MessageBox.Show(this,
                 $"Stop managing these? Their rules are removed from \"{TargetGroup}\", so they'll keep running during flights.\n\n{list}\n\n" +
                 "Your config is backed up first.",
@@ -284,14 +284,14 @@ internal sealed class ScanForm : Form
         if (elevated.Count > 0)
         {
             MessageBox.Show(this,
-                $"{string.Join(", ", elevated.Select(e => e.Name))} run as administrator, so RampStart can't close them directly " +
+                $"{string.Join(", ", elevated.Select(NameAndProcess))} run as administrator, so RampStart can't close them directly " +
                 "and they won't be added.\n\nCreate a kill task with scripts\\New-RampStartKillTask.ps1 and add a stop rule with " +
                 "\"method\": \"scheduledTask\" by hand.",
                 "RampStart", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         if (normal.Count == 0) return;
 
-        var list = string.Join("\n", normal.Select(e => $"  • {e.Name}{(e.Description is null ? "" : $" ({e.Description})")}"));
+        var list = string.Join("\n", normal.Select(e => $"  • {NameAndProcess(e)}"));
         if (MessageBox.Show(this,
                 $"Add these to \"{TargetGroup}\"? They'll be closed before each flight and restarted afterwards.\n\n{list}\n\n" +
                 "Your config is backed up first.",
@@ -301,7 +301,7 @@ internal sealed class ScanForm : Form
         try
         {
             ConfigEditor.AddStopEntries(_configPath, TargetGroup,
-                normal.Select(e => new ConfigEditor.StopEntry(e.Name, e.Description)).ToList());
+                normal.Select(e => new ConfigEditor.StopEntry(e.Name, e.DisplayName == e.Name ? null : e.DisplayName)).ToList());
             _onConfigChanged();
             _entries = _entries.Select(e => normal.Any(n => n.Name == e.Name) ? e with { InConfig = true } : e).ToList();
             LoadRemovable();
@@ -314,6 +314,10 @@ internal sealed class ScanForm : Form
             MessageBox.Show(this, ex.Message, "RampStart – couldn't update config", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
+
+    /// <summary>"Outlook Background (olkBg)", or just the process name when that's all there is.</summary>
+    private static string NameAndProcess(ScanEntry e) =>
+        e.DisplayName.Equals(e.Name, StringComparison.OrdinalIgnoreCase) ? e.Name : $"{e.DisplayName} ({e.Name})";
 
     private static string Fmt(long bytes) => bytes >= 1L << 30
         ? $"{bytes / (double)(1L << 30):0.0} GB"
