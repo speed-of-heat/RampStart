@@ -105,12 +105,15 @@ For elevated apps (VoiceAttack, MOZA Cockpit, Varjo Base), use scheduled tasks s
 * start: `"via": "scheduledTask", "taskName": "..."`
 * stop/close: `"method"` / `"closeMethod": "scheduledTask"` with a kill task
 
-Create the kill tasks from an elevated PowerShell:
+Create the kill tasks from an elevated PowerShell, signed in as the account you fly with:
 
 ```powershell
 .\scripts\New-RampStartKillTask.ps1 -TaskName KillMozaCockpit -ProcessName "MOZA Cockpit.exe"
 .\scripts\New-RampStartKillTask.ps1 -TaskName KillVarjoBase  -ProcessName VarjoBase.exe
+.\scripts\New-RampStartKillTask.ps1 -TaskName KillVoiceAttack -ProcessName VoiceAttack.exe
 ```
+
+Each task closes only that account's copies of the app. RampStart likewise only waits on, closes and restarts programs in your own Windows session.
 
 A `service` action needs RampStart itself to run elevated.
 

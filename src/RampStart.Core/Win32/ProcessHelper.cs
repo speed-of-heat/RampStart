@@ -8,6 +8,15 @@ public sealed record ProcessLaunchInfo(string ExecutablePath, string Arguments);
 
 public static class ProcessHelper
 {
+    /// <summary>This Windows session. Another account signed in at the same time runs in a session of its own.</summary>
+    public static int CurrentSession { get; } = GetCurrentSession();
+
+    private static int GetCurrentSession()
+    {
+        using var me = Process.GetCurrentProcess();
+        return me.SessionId;
+    }
+
     /// <summary>Normalise "Foo.exe" / "foo" to "foo" for Process.GetProcessesByName (case-insensitive on Windows).</summary>
     public static string NormaliseName(string name)
     {
@@ -15,7 +24,28 @@ public static class ProcessHelper
         return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
     }
 
-    public static Process[] Find(string name) => Process.GetProcessesByName(NormaliseName(name));
+    /// <summary>
+    /// Running copies of a program in this session only. Everything that waits on, closes or restarts a
+    /// program goes through here, so another account's copy is never ours to touch. Elevated copies of
+    /// your own programs are still in your session, so they're still found.
+    /// </summary>
+    public static Process[] Find(string name)
+    {
+        var all = Process.GetProcessesByName(NormaliseName(name));
+        var ours = new List<Process>(all.Length);
+        foreach (var p in all)
+        {
+            bool mine;
+            try { mine = p.SessionId == CurrentSession; }
+            catch { mine = false; } // gone already, or unreadable: not ours
+            if (mine) ours.Add(p);
+            else p.Dispose();
+        }
+        return ours.ToArray();
+    }
+
+    /// <summary>Quote a value for a WQL string literal, which escapes with backslashes (not doubled quotes).</summary>
+    private static string WqlString(string value) => "'" + value.Replace(@"\", @"\\").Replace("'", @"\'") + "'";
 
     public static bool IsRunning(string name)
     {
@@ -48,7 +78,8 @@ public static class ProcessHelper
 
     /// <summary>
     /// Capture how each running instance was started, so it can be relaunched after the flight.
-    /// Uses WMI because Process.MainModule throws for elevated processes.
+    /// Uses WMI because Process.MainModule throws for elevated processes. This session only, so another
+    /// account's copy is never relaunched as you.
     /// </summary>
     public static List<ProcessLaunchInfo> CaptureLaunchInfo(string name)
     {
@@ -57,7 +88,8 @@ public static class ProcessHelper
         try
         {
             using var searcher = new ManagementObjectSearcher(
-                $"SELECT ExecutablePath, CommandLine FROM Win32_Process WHERE Name = '{exe.Replace("'", "''")}'");
+                "SELECT ExecutablePath, CommandLine FROM Win32_Process " +
+                $"WHERE Name = {WqlString(exe)} AND SessionId = {CurrentSession}");
             foreach (ManagementObject mo in searcher.Get())
             {
                 using (mo)
