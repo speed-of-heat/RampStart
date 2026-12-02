@@ -19,6 +19,13 @@ public sealed class DcsUpdateCheckAction : ActionBase
 
     protected override string Summary => "check for DCS update";
 
+    public override IEnumerable<string> Validate(RampConfig cfg)
+    {
+        // {placeholders} and %VARS% are expanded at run time; check what we can now.
+        if (!Url.Contains('{') && !Url.Contains('%') && DcsVersionChecker.CheckUrl(Url) is { } bad)
+            yield return $"url: {bad}";
+    }
+
     public override async Task ExecuteAsync(ActionContext ctx)
     {
         DcsVersionInfo info;

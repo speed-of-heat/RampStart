@@ -99,7 +99,7 @@ The file being overwritten is backed up to `%LOCALAPPDATA%\RampStart\backups` fi
 ### `dcsUpdateCheck`
 Compares the installed version (`autoupdate.cfg` in `dcs.installPath`) with the latest stable version on updates.digitalcombatsimulator.com. It never updates by itself.
 `onUpdate`: `ask` (default) shows Fly anyway / Update DCS now / Cancel flight. "Update DCS now" ends the session, so teardown still runs, and opens the DCS updater, where you confirm. `notify` shows a notification and carries on.
-`url`: the page to read. Only the `release` branch is covered. On any other branch, or if the page can't be reached, it logs a warning and the flight continues.
+`url`: the page to read. Must be `https://` (plain http, and redirects to http, are refused) and the response is capped at 1 MB. Only the `release` branch is covered. On any other branch, or if the page can't be reached, it logs a warning and the flight continues.
 Put it first in `preFlight`, so cancelling leaves nothing to undo.
 
 ### `group`
