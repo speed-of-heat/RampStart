@@ -41,44 +41,42 @@ internal sealed class ConfigForm : Form
     private bool _building;
 
     // ---- controls
-    private readonly TreeView _tree = new() { Dock = DockStyle.Fill, HideSelection = false, ShowNodeToolTips = true };
+    private readonly TreeView _tree = new()
+    {
+        Dock = DockStyle.Fill, HideSelection = false, ShowNodeToolTips = true,
+        ShowLines = false, FullRowSelect = true, BorderStyle = BorderStyle.None,
+    };
     private readonly Label _heading = new()
     {
-        Dock = DockStyle.Top, AutoSize = false, Height = 34, Padding = new Padding(8, 8, 8, 0),
+        Dock = DockStyle.Top, AutoSize = false, Height = 30, Padding = new Padding(10, 10, 10, 0),
         Font = new Font(SystemFonts.MessageBoxFont ?? Control.DefaultFont, FontStyle.Bold),
     };
-    private readonly Label _comment = new()
+    /// <summary>The step's trailing // comment, or a one-line description of the item.</summary>
+    private readonly Label _subtitle = new()
     {
-        Dock = DockStyle.Top, AutoSize = false, Height = 22, Padding = new Padding(8, 0, 8, 0),
+        Dock = DockStyle.Top, AutoSize = false, Height = 24, Padding = new Padding(10, 2, 10, 0),
         ForeColor = SystemColors.GrayText, AutoEllipsis = true,
     };
-    private readonly Panel _fieldsHost = new() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(8, 4, 8, 4) };
+    private readonly LinkLabel _helpLink = new() { Text = "Help", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+    private readonly Panel _fieldsHost = new() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(10, 6, 10, 6) };
     private readonly TableLayoutPanel _fields = new()
     {
         Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
     };
-    private readonly TextBox _help = new()
-    {
-        Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
-        BorderStyle = BorderStyle.None, BackColor = SystemColors.Control, WordWrap = true,
-    };
-    private readonly ToolTip _tips = new() { AutoPopDelay = 20000 };
+    private string _helpTitle = "";
+    private string _helpText = "";
+    private Form? _helpWindow;
+    private bool _showAllFields;
+    private readonly ToolTip _tips = new() { AutoPopDelay = 30000, InitialDelay = 300 };
     private readonly LinkLabel _status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
     private string _statusDetail = "";
 
-    private readonly ToolStrip _tools = new() { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top };
-    private readonly ToolStripDropDownButton _add = new("Add step") { ToolTipText = "Add a step after the selected one" };
-    private readonly ToolStripButton _duplicate = new("Duplicate");
-    private readonly ToolStripButton _delete = new("Delete");
-    private readonly ToolStripButton _up = new("▲ Up") { ToolTipText = "Move up (Alt+Up)" };
-    private readonly ToolStripButton _down = new("▼ Down") { ToolTipText = "Move down (Alt+Down)" };
-    private readonly ToolStripDropDownButton _moveTo = new("Move to");
-    private readonly ToolStripButton _toggle = new("Disable") { ToolTipText = "Turn the step off without deleting it" };
-    private readonly ToolStripButton _addGroup = new("New group");
-    private readonly ToolStripButton _addProfile = new("New profile");
-    private readonly ToolStripButton _rename = new("Rename group");
-    private readonly ToolStripButton _undoButton = new("Undo") { ToolTipText = "Ctrl+Z" };
-    private readonly ToolStripButton _redoButton = new("Redo") { ToolTipText = "Ctrl+Y" };
+    private readonly ToolStrip _tools = new() { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top, Padding = new Padding(6, 2, 6, 2) };
+    private readonly ToolStripDropDownButton _add = new("+ Add");
+    private readonly ToolStripButton _undoButton = new("Undo") { ToolTipText = "Undo (Ctrl+Z)" };
+    private readonly ToolStripButton _redoButton = new("Redo") { ToolTipText = "Redo (Ctrl+Y)" };
+    private readonly ContextMenuStrip _treeMenu = new();
+    private TreeNode? _dropTarget;
 
     private readonly Button _save = new() { Text = "Save", AutoSize = true };
     private readonly Button _revert = new() { Text = "Revert", AutoSize = true };
@@ -96,7 +94,7 @@ internal sealed class ConfigForm : Form
         _savedStampUtc = File.GetLastWriteTimeUtc(path);
         _doc = new JsoncDocument(_savedText); // throws JsoncException if the file can't be parsed
 
-        Text = "RampStart – config";
+        Text = "RampStart config";
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1100, 720);
@@ -107,43 +105,36 @@ internal sealed class ConfigForm : Form
         _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _fieldsHost.Controls.Add(_fields);
 
-        // Right-hand side: heading, comment, fields above, reference text below.
-        var rightSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
-        rightSplit.Panel1.Controls.Add(_fieldsHost);
-        rightSplit.Panel1.Controls.Add(_comment);
-        rightSplit.Panel1.Controls.Add(_heading);
-        var helpBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8) };
-        helpBox.Controls.Add(_help);
-        rightSplit.Panel2.Controls.Add(helpBox);
+        // Right-hand side: heading (with a Help link), subtitle, then the fields.
+        var right = new Panel { Dock = DockStyle.Fill };
+        right.Controls.Add(_fieldsHost);
+        right.Controls.Add(_subtitle);
+        right.Controls.Add(_heading);
+        _heading.Controls.Add(_helpLink);
+        _heading.Resize += (_, _) => _helpLink.Location = new Point(_heading.Width - _helpLink.Width - 12, 10);
+        _helpLink.LinkClicked += (_, _) => ShowHelp();
 
         var split = new SplitContainer { Dock = DockStyle.Fill };
         split.Panel1.Controls.Add(_tree);
-        split.Panel2.Controls.Add(rightSplit);
+        split.Panel2.Controls.Add(right);
 
-        _tools.Items.AddRange(new ToolStripItem[]
-        {
-            _add, _duplicate, _delete, new ToolStripSeparator(), _up, _down, _moveTo, _toggle, new ToolStripSeparator(),
-            _addGroup, _rename, _addProfile, new ToolStripSeparator(), _undoButton, _redoButton,
-        });
-        foreach (var type in TypeRegistry.Actions.Keys.Order(StringComparer.OrdinalIgnoreCase))
-            _add.DropDownItems.Add(type, null, (_, _) => AddStep(type));
-        _moveTo.DropDownOpening += (_, _) => FillMoveTargets();
-        _moveTo.DropDownItems.Add("(none)"); // so the arrow shows before the first opening
-
-        _duplicate.Click += (_, _) => Duplicate();
-        _delete.Click += (_, _) => DeleteSelected();
-        _up.Click += (_, _) => MoveSelected(-1);
-        _down.Click += (_, _) => MoveSelected(+1);
-        _toggle.Click += (_, _) => ToggleSelected();
-        _addGroup.Click += (_, _) => AddGroup();
-        _rename.Click += (_, _) => RenameGroup();
-        _addProfile.Click += (_, _) => AddProfile();
+        // Toolbar: Add (step / group / profile), Undo, Redo. Everything else is on the tree's right-click menu.
+        _tools.Items.AddRange(new ToolStripItem[] { _add, new ToolStripSeparator(), _undoButton, _redoButton });
+        _add.DropDownOpening += (_, _) => FillAddMenu(_add.DropDownItems);
+        _add.DropDownItems.Add("(none)"); // so the arrow shows before the first opening
         _undoButton.Click += (_, _) => Undo();
         _redoButton.Click += (_, _) => Redo();
+
+        _tree.ItemHeight = (int)(_tree.Font.Height * 1.6);
+        _tree.ContextMenuStrip = _treeMenu;
+        _treeMenu.Opening += (_, e) => e.Cancel = !FillTreeMenu();
+        _tree.NodeMouseClick += (_, e) => { if (e.Button == MouseButtons.Right) _tree.SelectedNode = e.Node; };
+        SetUpDragAndDrop();
 
         _save.Click += (_, _) => Save();
         _revert.Click += (_, _) => Revert();
         _openText.Click += (_, _) => _openFile(_path);
+        _tips.SetToolTip(_openText, _path);
         _close.Click += (_, _) => Close();
         _status.LinkClicked += (_, _) =>
         {
@@ -169,7 +160,6 @@ internal sealed class ConfigForm : Form
         Load += (_, _) =>
         {
             split.SplitterDistance = 340;
-            rightSplit.SplitterDistance = (int)(rightSplit.Height * 0.62);
         };
 
         BuildTree(null);
@@ -294,7 +284,9 @@ internal sealed class ConfigForm : Form
                 case NodeKind.Action when node is JObject o:
                     text = ActionLabel(o);
                     disabled = o["enabled"] is JValue { Kind: JValueKind.False };
-                    tip = _doc.TrailingComment(o);
+                    var stepType = o.GetString("type") ?? "?";
+                    tip = StepTitles.GetValueOrDefault(stepType, stepType) +
+                          (_doc.TrailingComment(o) is { } note ? $"\n// {note}" : "");
                     break;
                 case NodeKind.Action:
                     text = "(not an object)";
@@ -316,7 +308,9 @@ internal sealed class ConfigForm : Form
     private static string ActionLabel(JObject o)
     {
         var type = o.GetString("type") ?? "?";
-        if (o.GetString("name") is { Length: > 0 } name) return $"{name}  · {type}";
+        if (o.GetString("name") is { Length: > 0 } name) return name;
+        if (string.Equals(type, "run", StringComparison.OrdinalIgnoreCase) && o.GetString("command") is { } cmd)
+            return $"{cmd} {o.GetString("arguments")}".TrimEnd();
         foreach (var k in KeyFields)
             if (o[k] is { } v)
                 return $"{type} {(v is JValue { String: { } s } ? s : JsoncDocument.Compact(v))}";
@@ -324,6 +318,14 @@ internal sealed class ConfigForm : Form
     }
 
     // ================================================================ fields
+
+    private static readonly Dictionary<string, string> StepTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["launch"] = "Start a program", ["stop"] = "Stop a program", ["run"] = "Run a command",
+        ["schtask"] = "Run a scheduled task", ["service"] = "Change a Windows service", ["window"] = "Arrange windows",
+        ["wait"] = "Wait", ["optionsPreset"] = "DCS options preset", ["dcsUpdateCheck"] = "Check for a DCS update",
+        ["group"] = "Run a group",
+    };
 
     private void ShowSelected()
     {
@@ -334,7 +336,7 @@ internal sealed class ConfigForm : Form
         foreach (var ctl in old) ctl.Dispose();
         _fields.RowStyles.Clear();
         _fields.RowCount = 0;
-        _comment.Text = "";
+        _subtitle.Text = "";
 
         var info = Selected;
         try
@@ -342,53 +344,44 @@ internal sealed class ConfigForm : Form
             switch (info?.Kind)
             {
                 case NodeKind.Dcs:
-                    _heading.Text = "DCS";
-                    AddFields(typeof(DcsSettings), info.Path, () => EnsureObject(JPath.Root, "dcs", 0));
-                    _help.Text = Section("### `dcs`");
+                    SetHeading("DCS", "Where DCS lives and how it's started.", "dcs settings", Section("### `dcs`"));
+                    AddFields(typeof(DcsSettings), "dcs", info.Path, () => EnsureObject(JPath.Root, "dcs", 0));
                     break;
                 case NodeKind.General:
-                    _heading.Text = "General";
-                    AddFields(typeof(GeneralSettings), info.Path, () => EnsureObject(JPath.Root, "general", 1));
-                    _help.Text = Section("### `general`");
+                    SetHeading("General", "", "general settings", Section("### `general`"));
+                    AddFields(typeof(GeneralSettings), "general", info.Path, () => EnsureObject(JPath.Root, "general", 1));
                     break;
                 case NodeKind.Profile:
-                    _heading.Text = $"Profile – {_tree.SelectedNode!.Text}";
-                    AddFields(typeof(Profile), info.Path, null);
-                    _help.Text = Section("### Profile") + Blank + Section("## Conditions");
+                    SetHeading(_tree.SelectedNode!.Text, "Profile", "Profiles", Section("### Profile") + Blank + Section("## Conditions"));
+                    AddFields(typeof(Profile), "profile", info.Path, null);
                     break;
                 case NodeKind.Phase:
-                    _heading.Text = $"{_tree.SelectedNode!.Parent.Text} – {Phases.First(p => p.Key == (string)info.Path.Last).Label}";
-                    AddNote("Steps run top to bottom. Use Add step, the arrows and Move to; select a step to edit it.");
-                    _help.Text = Section("### Profile");
+                    SetHeading($"{_tree.SelectedNode!.Parent.Text} › {Phases.First(p => p.Key == (string)info.Path.Last).Label}",
+                        "Steps run top to bottom.", "Profiles", Section("### Profile"));
+                    AddNote("Right-click to add a step. Drag steps to reorder them or move them between phases and groups.");
                     break;
                 case NodeKind.Group:
-                    _heading.Text = $"Group – {info.Path.Last}";
-                    AddNote($"Include it in a phase with a \"group\" step whose ref is \"{info.Path.Last}\". " +
-                            "Rename group updates those steps too.");
-                    _help.Text = Section("### `group`");
+                    SetHeading($"{info.Path.Last}", "Group", "Groups", Section("### `group`"));
+                    AddNote($"Runs wherever a "Run a group" step names "{info.Path.Last}". " +
+                            "Right-click to add steps, rename it (those steps follow) or delete it.");
                     break;
                 case NodeKind.Action when _doc.Find(info.Path) is JObject o:
                     var type = o.GetString("type") ?? "";
-                    _heading.Text = $"{type} step";
-                    _comment.Text = _doc.TrailingComment(o) is { } c ? $"// {c}" : "";
-                    if (TypeRegistry.Actions.TryGetValue(type, out var t)) AddFields(t, info.Path, null);
-                    else AddNote($"Unknown step type \"{type}\". Edit it as text.");
-                    _help.Text = Section($"### `{type}`") + Blank + Section("## Common action keys") + Blank + Section("## Conditions");
+                    var comment = _doc.TrailingComment(o);
+                    SetHeading(StepTitles.GetValueOrDefault(type, type), comment is null ? "" : $"// {comment}", $"\"{type}\" steps",
+                        Section($"### `{type}`") + Blank + Section("## Common action keys") + Blank + Section("## Conditions"));
+                    if (TypeRegistry.Actions.TryGetValue(type, out var t)) AddFields(t, type, info.Path, null);
+                    else AddNote($"Unknown step type \"{type}\". Use Open as text to fix it.");
                     break;
                 default:
-                    _heading.Text = info?.Kind switch
+                    var (title, note) = info?.Kind switch
                     {
-                        NodeKind.Groups => "Groups",
-                        NodeKind.Profiles => "Profiles",
-                        _ => "Settings",
+                        NodeKind.Groups => ("Groups", "Reusable lists of steps. Right-click to add a group."),
+                        NodeKind.Profiles => ("Profiles", "Fly uses the first profile whose \"Use when\" is true, so order matters. Drag to reorder; right-click to add."),
+                        _ => ("Settings", "Select an item on the left to edit it."),
                     };
-                    AddNote(info?.Kind switch
-                    {
-                        NodeKind.Groups => "Reusable lists of steps. Select a group to see its steps; New group adds one.",
-                        NodeKind.Profiles => "Fly uses the first profile whose \"when\" is true, so order matters (use ▲/▼).",
-                        _ => "Select an item on the left to edit it.",
-                    });
-                    _help.Text = Section("## Top level");
+                    SetHeading(title, "", "the config file", Section("## Top level"));
+                    AddNote(note);
                     break;
             }
         }
@@ -396,9 +389,42 @@ internal sealed class ConfigForm : Form
         {
             AddNote($"Can't show this item: {ex.Message}");
         }
-        _help.Select(0, 0);
         _fields.ResumeLayout();
         UpdateChrome();
+    }
+
+    private void SetHeading(string title, string subtitle, string helpTitle, string helpText)
+    {
+        _heading.Text = title;
+        _subtitle.Text = subtitle;
+        _helpTitle = helpTitle;
+        _helpText = helpText;
+        _helpLink.Visible = helpText.Length > 0;
+        if (_helpWindow is { IsDisposed: false, Visible: true }) ShowHelp(); // keep an open help window in step
+    }
+
+    /// <summary>The config reference for the selected item, in a small window that stays open.</summary>
+    private void ShowHelp()
+    {
+        if (_helpWindow is null || _helpWindow.IsDisposed)
+        {
+            _helpWindow = new Form
+            {
+                Size = new Size(560, 520), StartPosition = FormStartPosition.Manual, ShowInTaskbar = false,
+                MinimizeBox = false, Owner = this, Icon = this.Icon,
+            };
+            _helpWindow.Location = new Point(Math.Max(0, Right - _helpWindow.Width), Top + 60);
+            _helpWindow.Controls.Add(new TextBox
+            {
+                Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                BorderStyle = BorderStyle.None, BackColor = SystemColors.Window, WordWrap = true, TabStop = false,
+            });
+        }
+        _helpWindow.Text = $"Help – {_helpTitle}";
+        var box = (TextBox)_helpWindow.Controls[0];
+        box.Text = _helpText;
+        box.Select(0, 0);
+        if (!_helpWindow.Visible) _helpWindow.Show(this);
     }
 
     private const string Blank = "\r\n\r\n";
@@ -428,25 +454,58 @@ internal sealed class ConfigForm : Form
             yield return (p, p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(p.Name));
     }
 
+    /// <param name="scope">Catalog scope for labels and help: the step type, "profile", "dcs" or "general".</param>
     /// <param name="ensure">Creates the object if it's missing (e.g. no "general" yet) and returns its path.</param>
-    private void AddFields(Type t, JPath objectPath, Func<JPath>? ensure)
+    private void AddFields(Type t, string scope, JPath objectPath, Func<JPath>? ensure)
     {
         object? defaults = null;
         try { defaults = Activator.CreateInstance(t); } catch { }
 
+        // The main fields: the type's key fields plus anything already set. The rest sit behind "More settings".
+        var main = new List<(PropertyInfo Prop, string Key, FieldMeta Meta)>();
+        var more = new List<(PropertyInfo Prop, string Key, FieldMeta Meta)>();
+        var obj = _doc.Find(objectPath) as JObject;
         foreach (var (prop, key) in ConfigProperties(t))
         {
-            var current = (_doc.Find(objectPath) as JObject)?[key];
-            var def = defaults is null ? null : SafeGet(prop, defaults);
-            var label = new Label { Text = key, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 10, 3) };
-            var editor = CreateEditor(prop.PropertyType, key, current, def, objectPath, ensure);
-            editor.Margin = new Padding(3, 3, 3, 3);
-            editor.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            _tips.SetToolTip(label, DescribeType(prop.PropertyType, def));
-            _fields.Controls.Add(label, 0, _fields.RowCount);
-            _fields.Controls.Add(editor, 1, _fields.RowCount);
-            _fields.RowCount++;
+            var meta = FieldCatalog.Get(scope, key);
+            (meta.Key || obj?[key] != null ? main : more).Add((prop, key, meta));
         }
+
+        foreach (var f in main) AddField(f.Prop, f.Key, f.Meta, objectPath, ensure, defaults);
+        if (more.Count == 0) return;
+
+        var toggle = new LinkLabel
+        {
+            Text = _showAllFields ? "▾ Fewer settings" : $"▸ More settings ({more.Count})",
+            AutoSize = true, Margin = new Padding(3, 10, 3, 6),
+        };
+        toggle.LinkClicked += (_, _) =>
+        {
+            CommitPending();
+            _showAllFields = !_showAllFields;
+            ShowSelected();
+        };
+        _fields.Controls.Add(toggle, 0, _fields.RowCount);
+        _fields.SetColumnSpan(toggle, 2);
+        _fields.RowCount++;
+        if (_showAllFields)
+            foreach (var f in more) AddField(f.Prop, f.Key, f.Meta, objectPath, ensure, defaults);
+    }
+
+    private void AddField(PropertyInfo prop, string key, FieldMeta meta, JPath objectPath, Func<JPath>? ensure, object? defaults)
+    {
+        var current = (_doc.Find(objectPath) as JObject)?[key];
+        var def = defaults is null ? null : SafeGet(prop, defaults);
+        var label = new Label { Text = meta.Label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 14, 3) };
+        var editor = CreateEditor(prop.PropertyType, key, current, def, objectPath, ensure);
+        editor.Margin = new Padding(3, 4, 3, 4);
+        editor.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        var tip = (meta.Help.Length > 0 ? meta.Help + "\n\n" : "") + $"{key}: {DescribeType(prop.PropertyType, def)}";
+        _tips.SetToolTip(label, tip);
+        _tips.SetToolTip(editor, tip);
+        _fields.Controls.Add(label, 0, _fields.RowCount);
+        _fields.Controls.Add(editor, 1, _fields.RowCount);
+        _fields.RowCount++;
     }
 
     private static object? SafeGet(PropertyInfo p, object o)
@@ -753,30 +812,18 @@ internal sealed class ConfigForm : Form
         ApplyEdit(d => d.MoveItem(array.Append(i), array, target), structural: true, selectKey: KeyFor(kind, array.Append(target)));
     }
 
-    private void FillMoveTargets()
+    /// <summary>"Move to" targets for the selected step: every group and every profile phase but its own.</summary>
+    private void FillMoveTargets(ToolStripItemCollection items)
     {
-        _moveTo.DropDownItems.Clear();
-        if (Selected is not { Kind: NodeKind.Action } info || info.Path.Last is not int)
-        {
-            _moveTo.DropDownItems.Add(new ToolStripMenuItem("Select a step first") { Enabled = false });
-            return;
-        }
+        items.Clear();
+        if (Selected is not { Kind: NodeKind.Action } info || info.Path.Last is not int) return;
         var from = info.Path;
         var root = RootObject;
 
-        void AddTarget(string label, JPath array, Action<JsoncDocument>? prepare)
+        void AddTarget(string text, JPath array, Action<JsoncDocument>? prepare)
         {
             if (array.Equals(from.Parent)) return;
-            _moveTo.DropDownItems.Add(label, null, (_, _) =>
-            {
-                CommitPending();
-                var index = (_doc.Find(array) as JArray)?.Items.Count ?? 0;
-                ApplyEdit(d =>
-                {
-                    prepare?.Invoke(d);
-                    d.MoveItem(from, array, index);
-                }, structural: true, selectKey: ActionKey(array.Append(index)));
-            });
+            items.Add(text, null, (_, _) => MoveTo(from, array, prepare));
         }
 
         if (root["groups"] is JObject groups)
@@ -784,18 +831,209 @@ internal sealed class ConfigForm : Form
                 if (g.Value is JArray) AddTarget($"Group: {g.Name}", new JPath("groups", g.Name), null);
         if (root["profiles"] is JArray profiles)
         {
-            if (_moveTo.DropDownItems.Count > 0) _moveTo.DropDownItems.Add(new ToolStripSeparator());
+            if (items.Count > 0) items.Add(new ToolStripSeparator());
             for (var p = 0; p < profiles.Items.Count; p++)
             {
                 var ppath = new JPath("profiles", p);
-                var name = (profiles.Items[p] as JObject)?.GetString("name") ?? $"Profile {p + 1}";
-                foreach (var (key, label) in Phases)
-                {
-                    var target = ppath.Append(key);
-                    AddTarget($"{name} › {label}", target, d => d.Ensure(ppath, key, array: true));
-                }
+                var pname = (profiles.Items[p] as JObject)?.GetString("name") ?? $"Profile {p + 1}";
+                foreach (var (key, phaseLabel) in Phases)
+                    AddTarget($"{pname} › {phaseLabel}", ppath.Append(key), d => d.Ensure(ppath, key, array: true));
             }
         }
+    }
+
+    /// <summary>Move a step to the end of another array (creating a missing phase first).</summary>
+    private void MoveTo(JPath from, JPath array, Action<JsoncDocument>? prepare, int? index = null)
+    {
+        CommitPending();
+        var sameArray = array.Equals(from.Parent);
+        var count = (_doc.Find(array) as JArray)?.Items.Count ?? 0;
+        var to = index ?? (sameArray ? count - 1 : count);
+        var kind = from.Segments[0] is "profiles" && from.Count == 2 ? NodeKind.Profile : NodeKind.Action;
+        ApplyEdit(d =>
+        {
+            prepare?.Invoke(d);
+            d.MoveItem(from, array, to);
+        }, structural: true, selectKey: KeyFor(kind, array.Append(to)));
+    }
+
+    /// <summary>The toolbar's Add menu: a step (after the selection, or at the end of the selected group/phase), a group, a profile.</summary>
+    private void FillAddMenu(ToolStripItemCollection items)
+    {
+        items.Clear();
+        var step = new ToolStripMenuItem("Step") { Enabled = Selected?.Kind is NodeKind.Action or NodeKind.Group or NodeKind.Phase };
+        if (!step.Enabled) step.ToolTipText = "Select a group, a phase or a step first";
+        FillStepTypes(step.DropDownItems);
+        items.Add(step);
+        items.Add(new ToolStripSeparator());
+        items.Add("Group…", null, (_, _) => AddGroup());
+        items.Add("Profile", null, (_, _) => AddProfile());
+    }
+
+    private void FillStepTypes(ToolStripItemCollection items)
+    {
+        foreach (var type in TypeRegistry.Actions.Keys.OrderBy(k => StepTitles.GetValueOrDefault(k, k), StringComparer.OrdinalIgnoreCase))
+            items.Add($"{StepTitles.GetValueOrDefault(type, type)}  ({type})", null, (_, _) => AddStep(type));
+    }
+
+    /// <summary>Right-click menu for the node under the mouse (already selected). False = nothing to show.</summary>
+    private bool FillTreeMenu()
+    {
+        CommitPending();
+        var items = _treeMenu.Items;
+        items.Clear();
+        var info = Selected;
+        if (info is null) return false;
+
+        ToolStripMenuItem Item(string text, Action onClick, string? keys = null, bool enabled = true)
+        {
+            var mi = new ToolStripMenuItem(text, null, (_, _) => onClick()) { Enabled = enabled };
+            if (keys != null) mi.ShortcutKeyDisplayString = keys;
+            items.Add(mi);
+            return mi;
+        }
+        void AddStepMenu(string text)
+        {
+            var add = new ToolStripMenuItem(text);
+            FillStepTypes(add.DropDownItems);
+            items.Add(add);
+        }
+
+        switch (info.Kind)
+        {
+            case NodeKind.Action when _doc.Find(info.Path) is JObject o && info.Path.Last is int i:
+            {
+                var count = (_doc.Find(info.Path.Parent) as JArray)?.Items.Count ?? 0;
+                var off = o["enabled"] is JValue { Kind: JValueKind.False };
+                AddStepMenu("Add step after");
+                Item("Duplicate", Duplicate, "Ctrl+D");
+                Item(off ? "Enable" : "Disable", ToggleSelected, "Ctrl+E");
+                items.Add(new ToolStripSeparator());
+                Item("Move up", () => MoveSelected(-1), "Alt+Up", enabled: i > 0);
+                Item("Move down", () => MoveSelected(+1), "Alt+Down", enabled: i < count - 1);
+                var moveTo = new ToolStripMenuItem("Move to");
+                FillMoveTargets(moveTo.DropDownItems);
+                moveTo.Enabled = moveTo.DropDownItems.Count > 0;
+                items.Add(moveTo);
+                items.Add(new ToolStripSeparator());
+                Item("Delete", DeleteSelected, "Del");
+                break;
+            }
+            case NodeKind.Group:
+                AddStepMenu("Add step");
+                Item("Rename…", RenameGroup, "F2");
+                items.Add(new ToolStripSeparator());
+                Item("Delete group", DeleteSelected, "Del");
+                break;
+            case NodeKind.Phase:
+                AddStepMenu("Add step");
+                break;
+            case NodeKind.Profile when info.Path.Last is int i:
+            {
+                var count = (_doc.Find(info.Path.Parent) as JArray)?.Items.Count ?? 0;
+                Item("Duplicate", Duplicate, "Ctrl+D");
+                Item("Move up", () => MoveSelected(-1), "Alt+Up", enabled: i > 0);
+                Item("Move down", () => MoveSelected(+1), "Alt+Down", enabled: i < count - 1);
+                items.Add(new ToolStripSeparator());
+                Item("Delete profile", DeleteSelected, "Del");
+                break;
+            }
+            case NodeKind.Groups:
+                Item("New group…", AddGroup);
+                break;
+            case NodeKind.Profiles:
+                Item("New profile", AddProfile);
+                break;
+            default:
+                return false;
+        }
+        return items.Count > 0;
+    }
+
+    // ---------------------------------------------------------------- drag and drop
+
+    /// <summary>
+    /// Drag a step onto another step (it goes before it) or onto a group or phase (it goes at the end);
+    /// drag a profile onto another profile to reorder.
+    /// </summary>
+    private void SetUpDragAndDrop()
+    {
+        _tree.AllowDrop = true;
+        _tree.ItemDrag += (_, e) =>
+        {
+            if (e.Item is TreeNode { Tag: NodeInfo { Kind: NodeKind.Action or NodeKind.Profile } } n)
+            {
+                CommitPending();
+                _tree.SelectedNode = n;
+                _tree.DoDragDrop(n, DragDropEffects.Move);
+            }
+        };
+        _tree.DragOver += (_, e) =>
+        {
+            var source = e.Data?.GetData(typeof(TreeNode)) as TreeNode;
+            var target = _tree.GetNodeAt(_tree.PointToClient(new Point(e.X, e.Y)));
+            var ok = source != null && target != null && DropPlan(source, target) != null;
+            e.Effect = ok ? DragDropEffects.Move : DragDropEffects.None;
+            HighlightDropTarget(ok ? target : null);
+            if (target is { IsExpanded: false, Nodes.Count: > 0 } && target.Tag is NodeInfo { Kind: NodeKind.Group or NodeKind.Phase or NodeKind.Profile })
+                target.Expand();
+        };
+        _tree.DragLeave += (_, _) => HighlightDropTarget(null);
+        _tree.DragDrop += (_, e) =>
+        {
+            HighlightDropTarget(null);
+            var source = e.Data?.GetData(typeof(TreeNode)) as TreeNode;
+            var target = _tree.GetNodeAt(_tree.PointToClient(new Point(e.X, e.Y)));
+            if (source is null || target is null || DropPlan(source, target) is not { } plan) return;
+            MoveTo(plan.From, plan.Array, plan.Prepare, plan.Index);
+        };
+    }
+
+    private sealed record DropMove(JPath From, JPath Array, int Index, Action<JsoncDocument>? Prepare);
+
+    /// <summary>Where dropping source on target would put it, or null if it can't go there.</summary>
+    private DropMove? DropPlan(TreeNode source, TreeNode target)
+    {
+        if (source == target || source.Tag is not NodeInfo s || target.Tag is not NodeInfo t || s.Path.Last is not int si) return null;
+        var from = s.Path;
+
+        if (s.Kind == NodeKind.Profile)
+        {
+            if (t.Kind != NodeKind.Profile || t.Path.Last is not int pi) return null;
+            return new DropMove(from, from.Parent, pi, null); // removing first, then inserting at pi, lands it in the target's slot
+        }
+
+        switch (t.Kind)
+        {
+            case NodeKind.Action when t.Path.Last is int ti:
+            {
+                var same = t.Path.Parent.Equals(from.Parent);
+                var index = same && si < ti ? ti - 1 : ti; // "before the target", allowing for the removal
+                return same && index == si ? null : new DropMove(from, t.Path.Parent, index, null);
+            }
+            case NodeKind.Group:
+            case NodeKind.Phase:
+            {
+                var same = t.Path.Equals(from.Parent);
+                var count = (_doc.Find(t.Path) as JArray)?.Items.Count ?? 0;
+                var index = same ? count - 1 : count;
+                if (same && index == si) return null;
+                Action<JsoncDocument>? prepare = t.Kind == NodeKind.Phase
+                    ? d => d.Ensure(t.Path.Parent, (string)t.Path.Last, array: true)
+                    : null;
+                return new DropMove(from, t.Path, index, prepare);
+            }
+            default:
+                return null;
+        }
+    }
+
+    private void HighlightDropTarget(TreeNode? node)
+    {
+        if (_dropTarget == node) return;
+        if (_dropTarget != null) { _dropTarget.BackColor = Color.Empty; _dropTarget.ForeColor = Color.Empty; RefreshLabels(); }
+        _dropTarget = node;
+        if (node != null) { node.BackColor = SystemColors.Highlight; node.ForeColor = SystemColors.HighlightText; }
     }
 
     private void ToggleSelected()
@@ -1004,6 +1242,10 @@ internal sealed class ConfigForm : Form
             case Keys.Alt | Keys.Up when _tree.Focused: MoveSelected(-1); return true;
             case Keys.Alt | Keys.Down when _tree.Focused: MoveSelected(+1); return true;
             case Keys.Delete when _tree.Focused: DeleteSelected(); return true;
+            case Keys.Control | Keys.D when _tree.Focused: Duplicate(); return true;
+            case Keys.Control | Keys.E when _tree.Focused: ToggleSelected(); return true;
+            case Keys.F2 when _tree.Focused: RenameGroup(); return true;
+            case Keys.F1: ShowHelp(); return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
     }
@@ -1038,18 +1280,7 @@ internal sealed class ConfigForm : Form
 
     private void UpdateChrome()
     {
-        Text = $"RampStart – config{(IsDirty ? " •" : "")}  ({_path})";
-        var info = Selected;
-        var item = SelectedItem() is not null;
-        var isAction = info?.Kind == NodeKind.Action;
-        _add.Enabled = info?.Kind is NodeKind.Action or NodeKind.Group or NodeKind.Phase;
-        _duplicate.Enabled = item;
-        _delete.Enabled = item || info?.Kind == NodeKind.Group;
-        _up.Enabled = _down.Enabled = item;
-        _moveTo.Enabled = _toggle.Enabled = isAction;
-        _rename.Enabled = info?.Kind == NodeKind.Group;
-        if (isAction && _doc.Find(info!.Path) is JObject o)
-            _toggle.Text = o["enabled"] is JValue { Kind: JValueKind.False } ? "Enable" : "Disable";
+        Text = $"RampStart config{(IsDirty ? " •" : "")}";
         _undoButton.Enabled = _undo.Count > 0;
         _redoButton.Enabled = _redo.Count > 0;
         _save.Enabled = IsDirty;

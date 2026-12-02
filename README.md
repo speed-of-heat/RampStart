@@ -67,13 +67,14 @@ See [docs/config-reference.md](docs/config-reference.md).
 
 The file is JSON with comments and trailing commas. **Unknown keys are errors**, so a typo is reported with its line number instead of being silently ignored.
 
-**Edit config…** opens a structured editor: settings, groups and profiles in a tree; select a step to
-edit its fields, with the matching part of the config reference underneath. Add, duplicate, delete,
-reorder, disable, or move steps between groups and phases; add, rename (references follow) and delete
-groups; add, copy and reorder profiles. It edits the file's text in place, so your comments and
-layout are kept. It checks the config as you go and won't save one RampStart couldn't load; the old
-file is backed up first. Undo/redo with Ctrl+Z / Ctrl+Y, save with Ctrl+S. **Edit config as text**
-still opens the file in your editor.
+**Edit config…** opens a structured editor: settings, groups and profiles in a tree on the left, the
+selected item's settings on the right. Each step shows its main settings and anything you've set;
+the rest are under **More settings**. Hover a setting for help, or click **Help** (F1) for the full
+reference. **+ Add** adds a step, group or profile; right-click in the tree to duplicate, disable,
+move, rename or delete; drag steps to reorder them or move them between groups and phases. It edits
+the file's text in place, so your comments and layout are kept. It checks the config as you go and
+won't save one RampStart couldn't load; the old file is backed up first. Ctrl+Z / Ctrl+Y undo and
+redo, Ctrl+S saves. **Edit config as text** still opens the file in your editor.
 
 ## Extending
 
