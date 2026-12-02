@@ -362,7 +362,7 @@ internal sealed class ConfigForm : Form
                     break;
                 case NodeKind.Group:
                     SetHeading($"{info.Path.Last}", "Group", "Groups", Section("### `group`"));
-                    AddNote($"Runs wherever a "Run a group" step names "{info.Path.Last}". " +
+                    AddNote($"Runs wherever a \"Run a group\" step names \"{info.Path.Last}\". " +
                             "Right-click to add steps, rename it (those steps follow) or delete it.");
                     break;
                 case NodeKind.Action when _doc.Find(info.Path) is JObject o:
