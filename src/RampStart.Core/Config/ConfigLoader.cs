@@ -29,12 +29,18 @@ public static class ConfigLoader
     public static RampConfig Load(string path)
     {
         if (!File.Exists(path)) throw new ConfigException($"Config file not found: {path}");
+        var cfg = LoadText(File.ReadAllText(path));
+        cfg.SourcePath = path;
+        return cfg;
+    }
 
+    /// <summary>Parse and validate config text (used by the editor before anything is saved).</summary>
+    public static RampConfig LoadText(string text)
+    {
         RampConfig? cfg;
         try
         {
-            using var stream = File.OpenRead(path);
-            cfg = JsonSerializer.Deserialize<RampConfig>(stream, CreateOptions());
+            cfg = JsonSerializer.Deserialize<RampConfig>(text, CreateOptions());
         }
         catch (JsonException ex)
         {
@@ -42,7 +48,6 @@ public static class ConfigLoader
             throw new ConfigException($"Config error{where}: {ex.Message}", ex);
         }
         if (cfg is null) throw new ConfigException("Config file is empty.");
-        cfg.SourcePath = path;
 
         var errors = Validate(cfg).ToList();
         if (errors.Count > 0)

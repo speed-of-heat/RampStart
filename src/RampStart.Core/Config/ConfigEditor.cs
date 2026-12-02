@@ -95,18 +95,12 @@ public static class ConfigEditor
         return null;
     }
 
+    /// <summary>Validate the text, back up the current file, then replace it.</summary>
+    public static void SaveText(string configPath, string newText) => ValidateAndWrite(configPath, newText);
+
     private static void ValidateAndWrite(string configPath, string newText)
     {
-        var tmp = Path.Combine(Path.GetTempPath(), $"rampstart-validate-{Guid.NewGuid():N}.jsonc");
-        try
-        {
-            File.WriteAllText(tmp, newText);
-            ConfigLoader.Load(tmp);
-        }
-        finally
-        {
-            try { File.Delete(tmp); } catch { }
-        }
+        ConfigLoader.LoadText(newText); // throws ConfigException if it wouldn't load
         Directory.CreateDirectory(AppPaths.BackupDirectory);
         var backup = Path.Combine(AppPaths.BackupDirectory, $"rampstart-{DateTime.Now:yyyyMMdd-HHmmss}.jsonc");
         File.Copy(configPath, backup, overwrite: true);

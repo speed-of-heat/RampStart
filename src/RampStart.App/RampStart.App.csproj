@@ -23,6 +23,8 @@
   <ItemGroup>
     <!-- Tray icons per session state; source art in assets/icon -->
     <EmbeddedResource Include="Icons\*.ico" LogicalName="RampStart.Icons.%(Filename)%(Extension)" />
+    <!-- Shown as help text in the config editor -->
+    <EmbeddedResource Include="..\..\docs\config-reference.md" LogicalName="RampStart.config-reference.md" />
   </ItemGroup>
 
   <ItemGroup>

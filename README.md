@@ -40,7 +40,7 @@ If the app or PC dies mid-flight, the next start offers **Restore previous sessi
   focus and clicks pass straight through it. It hides itself a few seconds after each phase ends
   (longer if something went wrong). Turn it off with `"general": { "progressWindow": false }`.
 * **Menu:** Fly (auto profile) · Fly with profile · Prepare & wait for DCS · End session now ·
-  Restore previous session · Edit / Reload config · Open log · Start with Windows.
+  Restore previous session · Edit config… · Edit config as text · Reload config · Open log · Start with Windows.
 * **Command line**, which talks to the running tray instance (useful for a Stream Deck button):
 
   ```
@@ -66,6 +66,14 @@ On first run it's created from `samples/rampstart.jsonc`, which is a straight tr
 See [docs/config-reference.md](docs/config-reference.md).
 
 The file is JSON with comments and trailing commas. **Unknown keys are errors**, so a typo is reported with its line number instead of being silently ignored.
+
+**Edit config…** opens a structured editor: settings, groups and profiles in a tree; select a step to
+edit its fields, with the matching part of the config reference underneath. Add, duplicate, delete,
+reorder, disable, or move steps between groups and phases; add, rename (references follow) and delete
+groups; add, copy and reorder profiles. It edits the file's text in place, so your comments and
+layout are kept. It checks the config as you go and won't save one RampStart couldn't load; the old
+file is backed up first. Undo/redo with Ctrl+Z / Ctrl+Y, save with Ctrl+S. **Edit config as text**
+still opens the file in your editor.
 
 ## Extending
 

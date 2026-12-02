@@ -26,6 +26,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly string _configPath;
     private RampConfig? _config;
     private ScanForm? _scanForm;
+    private ConfigForm? _configForm;
     private ProgressForm? _progress;
     private FileSystemWatcher? _configWatcher;
     private System.Windows.Forms.Timer? _reloadDebounce;
@@ -230,6 +231,31 @@ internal sealed class TrayContext : ApplicationContext
         Balloon("Config created", $"Edit {_configPath} for your setup, then Reload config.", false);
     }
 
+    private void ShowConfigEditor()
+    {
+        if (_configForm is { IsDisposed: false })
+        {
+            if (_configForm.WindowState == FormWindowState.Minimized) _configForm.WindowState = FormWindowState.Normal;
+            _configForm.Activate();
+            return;
+        }
+        try
+        {
+            _configForm = new ConfigForm(_configPath, () => LoadConfig(showSuccess: false), OpenFile);
+        }
+        catch (Exception ex)
+        {
+            // The file doesn't parse (or is missing): the structured editor needs valid JSONC to start from.
+            if (MessageBox.Show($"The config editor can't open {_configPath}:\n\n{ex.Message}\n\nOpen it as text instead?",
+                    "RampStart config", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                OpenFile(_configPath);
+            return;
+        }
+        _configForm.FormClosed += (_, _) => _configForm = null;
+        _configForm.Show();
+        _configForm.Activate();
+    }
+
     private void ShowScan()
     {
         if (_scanForm is { IsDisposed: false })
@@ -365,7 +391,8 @@ internal sealed class TrayContext : ApplicationContext
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("Scan running apps…", null, (_, _) => ShowScan()).Enabled = !busy;
         _menu.Items.Add("Check for DCS update", null, (_, _) => CheckForDcsUpdate()).Enabled = !busy && _config != null;
-        _menu.Items.Add("Edit config", null, (_, _) => OpenFile(_configPath));
+        _menu.Items.Add("Edit config…", null, (_, _) => ShowConfigEditor());
+        _menu.Items.Add("Edit config as text", null, (_, _) => OpenFile(_configPath));
         _menu.Items.Add("Reload config", null, (_, _) => LoadConfig(showSuccess: true)).Enabled = !busy;
         _menu.Items.Add("Open log", null, (_, _) => { if (Log.CurrentFile != null) OpenFile(Log.CurrentFile); });
         var autostart = new ToolStripMenuItem("Start with Windows") { Checked = IsAutostart() };
@@ -413,6 +440,11 @@ internal sealed class TrayContext : ApplicationContext
             MessageBox.Show("A session is running. Exit anyway? Anything stopped won't be restored until you run RampStart again.",
                 "RampStart", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
             return;
+        if (_configForm is { IsDisposed: false })
+        {
+            _configForm.Close(); // asks about unsaved changes; Cancel keeps RampStart running
+            if (_configForm is { IsDisposed: false }) return;
+        }
         _shutdown.Cancel();
         _progress?.Dispose();
         _tray.Visible = false;
