@@ -144,7 +144,7 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
 - [ ] GUI config editor (profiles/actions list, add/remove/reorder, live validation)
 - [x] Scan view: running apps by VRAM/RAM/CPU, one click to add a `stop` rule (comment-preserving config edit)
 - [x] DCS update check before launch (notify or ask; never auto-updates) and from the tray menu
-- [ ] Built-in audio default-device action (drop the nircmd dependency)
+- [x] Built-in audio default-device action (drop the nircmd dependency)
 - [ ] Power plan / timer resolution / Process Lasso profile actions
 - [ ] Per-session summary: what was stopped, started, restored, and how long it took
 - [ ] JSON schema for editor autocomplete

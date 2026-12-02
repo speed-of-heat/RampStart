@@ -95,6 +95,16 @@ internal static class FieldCatalog
         ["dcsUpdateCheck.onUpdate"] = new("If an update is out", "ask: Fly anyway / Update DCS now / Cancel flight. notify: just a notification.", Key: true),
         ["dcsUpdateCheck.url"] = new("Page", "Where the latest version is read from. Must be https."),
 
+        // ---- audio
+        ["audio.device"] = new("Device", "Name as shown in Sound settings (\"Speakers\"), the full name (\"Speakers (Varjo Headset)\") " +
+                                         "or hardware + name (\"Varjo Headset Speakers\"). * and ? wildcards. If nothing matches, the log lists your devices.", Key: true),
+        ["audio.setDefault"] = new("Make default", "Make it the Windows default device for the roles below.", Key: true),
+        ["audio.volume"] = new("Volume (%)", "0–100. Leave empty to keep the current volume.", Key: true),
+        ["audio.flow"] = new("Kind", "playback or recording. Only needed if the name matches one of each."),
+        ["audio.roles"] = new("Roles", "Which defaults to change, as a JSON list: [\"console\", \"multimedia\", \"communications\"] (all three by default)."),
+        ["audio.mute"] = new("Mute", "true mutes, false unmutes; default leaves it alone."),
+        ["audio.restore"] = new("Restore after flight", "Put the previous default devices and volume back afterwards (also after a crash, via Restore)."),
+
         // ---- group
         ["group.ref"] = new("Group", "Name of the group to run here.", Key: true),
 

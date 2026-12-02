@@ -277,6 +277,24 @@ public sealed class SessionRunner
                 ProcessHelper.Start(item.Path!, item.Arguments, null, ProcessWindowStyle.Hidden)?.Dispose();
                 break;
 
+            case RestoreKind.AudioDefault:
+                await Task.Run(() =>
+                {
+                    foreach (var (roleName, id) in item.AudioDefaults ?? new())
+                    {
+                        if (!Enum.TryParse<AudioRole>(roleName, out var role)) continue;
+                        // The old device may have gone (headset unplugged); Windows then picks one itself.
+                        try { AudioDevices.SetDefault(id, role); }
+                        catch (Exception ex) { Log.Warn($"    couldn't restore the {roleName.ToLowerInvariant()} default: {ex.Message}"); }
+                    }
+                });
+                break;
+
+            case RestoreKind.AudioVolume:
+                if (item.AudioDeviceId != null)
+                    await Task.Run(() => AudioDevices.SetVolume(item.AudioDeviceId, item.AudioVolume, item.AudioMute));
+                break;
+
             case RestoreKind.StartService:
             case RestoreKind.StopService:
                 await Task.Run(() =>

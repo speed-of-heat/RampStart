@@ -303,7 +303,7 @@ internal sealed class ConfigForm : Form
     }
 
     private static readonly string[] KeyFields =
-        { "process", "processes", "path", "command", "taskName", "ref", "preset", "serviceName", "title", "untilProcess", "seconds", "url" };
+        { "process", "processes", "device", "path", "command", "taskName", "ref", "preset", "serviceName", "title", "untilProcess", "seconds", "url" };
 
     private static string ActionLabel(JObject o)
     {
@@ -324,7 +324,7 @@ internal sealed class ConfigForm : Form
         ["launch"] = "Start a program", ["stop"] = "Stop a program", ["run"] = "Run a command",
         ["schtask"] = "Run a scheduled task", ["service"] = "Change a Windows service", ["window"] = "Arrange windows",
         ["wait"] = "Wait", ["optionsPreset"] = "DCS options preset", ["dcsUpdateCheck"] = "Check for a DCS update",
-        ["group"] = "Run a group",
+        ["group"] = "Run a group", ["audio"] = "Audio device",
     };
 
     private void ShowSelected()

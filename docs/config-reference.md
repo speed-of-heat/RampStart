@@ -102,6 +102,14 @@ Compares the installed version (`autoupdate.cfg` in `dcs.installPath`) with the 
 `url`: the page to read. Must be `https://` (plain http, and redirects to http, are refused) and the response is capped at 1 MB. Only the `release` branch is covered. On any other branch, or if the page can't be reached, it logs a warning and the flight continues.
 Put it first in `preFlight`, so cancelling leaves nothing to undo.
 
+### `audio` – default sound device and volume
+Replaces nircmd's `setdefaultsounddevice` and `setsysvolume`.
+`device`: the name shown in Sound settings (`Speakers`), the full name (`Speakers (Varjo Headset)`) or hardware + name (`Varjo Headset Speakers`); `*` and `?` wildcards. If nothing matches, the error lists your active devices.
+`flow`: `playback` | `recording`, only needed if the name matches one of each.
+`setDefault` (true): make it the default for each of `roles` (`console`, `multimedia`, `communications`; all three by default, like nircmd 0, 1 and 2).
+`volume`: 0–100. `mute`: true | false. Unset leaves them as they are.
+`restore` (false): afterwards, put back the previous default devices and volume. If the old device has gone, Windows picks one itself.
+
 ### `group`
 `ref`.
 

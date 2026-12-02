@@ -100,16 +100,10 @@
       { "type": "window", "process": "DCS", "operation": "focus", "waitSeconds": 60 },
     ],
 
-    // Varjo headset as default playback + recording device, full volume (needs nircmd on PATH).
+    // Varjo headset as default playback + recording device (all three roles), full volume.
     "varjoAudio": [
-      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Speakers\" 0" },
-      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Speakers\" 1" },
-      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Speakers\" 2" },
-      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Microphone\" 0" },
-      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Microphone\" 1" },
-      { "type": "run", "command": "nircmd.exe", "arguments": "setdefaultsounddevice \"Varjo Headset Microphone\" 2" },
-      { "type": "run", "command": "nircmd.exe", "arguments": "setsysvolume 65535 \"Varjo Headset Microphone\"" },
-      { "type": "run", "command": "nircmd.exe", "arguments": "setsysvolume 65535 \"Varjo Headset Speakers\"" },
+      { "type": "audio", "name": "Varjo speakers", "device": "Varjo Headset Speakers", "flow": "playback", "volume": 100 },
+      { "type": "audio", "name": "Varjo microphone", "device": "Varjo Headset Microphone", "flow": "recording", "volume": 100 },
     ],
   },
 

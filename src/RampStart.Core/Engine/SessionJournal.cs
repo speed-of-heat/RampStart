@@ -4,7 +4,7 @@ using RampStart.Core.Actions;
 
 namespace RampStart.Core.Engine;
 
-public enum RestoreKind { Relaunch, RunScheduledTask, StartService, StopService, CloseCompanion, RunCommand }
+public enum RestoreKind { Relaunch, RunScheduledTask, StartService, StopService, CloseCompanion, RunCommand, AudioDefault, AudioVolume }
 
 /// <summary>One thing to undo after the flight.</summary>
 public sealed class RestoreItem
@@ -21,6 +21,12 @@ public sealed class RestoreItem
     public bool Force { get; set; }
     /// <summary>How a relaunched app should come back.</summary>
     public StartWindow Window { get; set; } = StartWindow.Minimized;
+    /// <summary>AudioDefault: previous default device id per role name.</summary>
+    public Dictionary<string, string>? AudioDefaults { get; set; }
+    /// <summary>AudioVolume: the device, and the volume (0–1) / mute state to put back.</summary>
+    public string? AudioDeviceId { get; set; }
+    public float? AudioVolume { get; set; }
+    public bool? AudioMute { get; set; }
 }
 
 /// <summary>
