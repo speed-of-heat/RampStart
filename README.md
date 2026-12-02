@@ -141,7 +141,13 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
 
 ## Roadmap
 
-- [ ] GUI config editor (profiles/actions list, add/remove/reorder, live validation)
+- [x] GUI config editor (profiles/actions list, add/remove/reorder, live validation)
+- [ ] Hardware-neutral profiles, for sharing RampStart beyond one setup
+  - Flat: head tracking is optional and varies (Tobii, OpenTrack, TrackIR, none); today's Flat profile assumes Tobii
+  - VR: the headset software varies (Varjo Base, SteamVR, Meta/Oculus, Pimax Play, Virtual Desktop…); today's VR profile assumes Varjo
+  - a "what do you use?" setup step in the editor that fills in the right launch/stop/condition steps
+    per tool from built-in templates, alongside the existing headset and audio device pickers
+  - make the sample config neutral, with the Varjo/Tobii versions as worked examples
 - [x] Scan view: running apps by VRAM/RAM/CPU, one click to add a `stop` rule (comment-preserving config edit)
 - [x] DCS update check before launch (notify or ask; never auto-updates) and from the tray menu
 - [x] Built-in audio default-device action (drop the nircmd dependency)
