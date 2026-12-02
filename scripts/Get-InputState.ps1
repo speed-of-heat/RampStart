@@ -117,7 +117,9 @@ foreach ($s in [System.Windows.Forms.Screen]::AllScreens) {
     Say ("  middle of {0} ({1},{2}): {3}" -f $s.DeviceName, $cx, $cy, (WindowAt $cx $cy))
     Say ("  near top-left of {0} ({1},{2}): {3}" -f $s.DeviceName, ($b.Left + 60), ($b.Top + 60), (WindowAt ($b.Left + 60) ($b.Top + 60)))
 }
-$tray = [RampStartDiag.U]::FindWindow('Shell_TrayWnd', $null)
+# [NullString]::Value, not $null: PowerShell passes $null to a string parameter as "", which
+# FindWindow takes as "title must be empty" (true of the taskbar, not of the desktop).
+$tray = [RampStartDiag.U]::FindWindow('Shell_TrayWnd', [NullString]::Value)
 if ($tray -ne [IntPtr]::Zero) {
     $tr = New-Object RampStartDiag.RECT
     [void][RampStartDiag.U]::GetWindowRect($tray, [ref]$tr)
@@ -200,7 +202,7 @@ Say ('Cursor confined: {0} (allowed {1},{2} to {3},{4}; screens {5},{6} to {7},{
 
 # --- Is Explorer answering? -----------------------------------------------------
 foreach ($cls in 'Shell_TrayWnd', 'Progman') {
-    $h = [RampStartDiag.U]::FindWindow($cls, $null)
+    $h = [RampStartDiag.U]::FindWindow($cls, [NullString]::Value)
     if ($h -eq [IntPtr]::Zero) { Say ("Explorer {0}: not found" -f $cls); continue }
     $res = [IntPtr]::Zero
     $ok = [RampStartDiag.U]::SendMessageTimeout($h, 0, [IntPtr]::Zero, [IntPtr]::Zero, 0x2, 2000, [ref]$res)  # WM_NULL, SMTO_ABORTIFHUNG, 2 s
