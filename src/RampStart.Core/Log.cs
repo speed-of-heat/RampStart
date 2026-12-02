@@ -63,7 +63,7 @@ public static class Log
     {
         const System.Text.RegularExpressions.RegexOptions opts =
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant;
-        // A match must end at a path boundary: C:\Users\dream must not eat the start of C:\Users\dreamer.
+        // A match must end at a path boundary: C:\Users\sam must not eat the start of C:\Users\samantha.
         const string boundary = @"(?![^\\/\s""';,)\]])";
 
         var pairs = new List<(string Value, string Token)>();

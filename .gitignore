@@ -5,3 +5,10 @@ obj/
 *.suo
 publish/
 artifacts/
+
+# Never commit a real config, logs or session state (samples/rampstart.jsonc is the one to edit)
+/rampstart.jsonc
+*.log
+input-state-*.txt
+session-journal.json
+backups/
