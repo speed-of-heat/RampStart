@@ -42,6 +42,8 @@ public sealed class GeneralSettings
 {
     /// <summary>Tray balloon notifications for phase changes.</summary>
     public bool Notifications { get; set; } = true;
+    /// <summary>Show a small always-on-top window listing pre-flight and post-flight steps as they run.</summary>
+    public bool ProgressWindow { get; set; } = true;
 }
 
 public sealed class Profile

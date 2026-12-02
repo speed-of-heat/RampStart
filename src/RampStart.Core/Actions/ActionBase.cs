@@ -32,6 +32,8 @@ public abstract class ActionBase
 
     [JsonIgnore] public string DisplayName => Name ?? Summary;
     [JsonIgnore] protected abstract string Summary { get; }
+    /// <summary>Line shown in the progress window.</summary>
+    [JsonIgnore] public virtual string ProgressText => Name ?? Engine.ProgressTracker.Capitalise(Summary);
 
     public abstract Task ExecuteAsync(ActionContext ctx);
 

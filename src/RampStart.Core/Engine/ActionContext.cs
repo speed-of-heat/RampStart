@@ -13,6 +13,8 @@ public sealed class ActionContext(RampConfig config, Profile profile, SessionJou
     public CancellationToken Token { get; } = token;
     public FlightPhase Phase { get; set; }
     internal int Depth { get; set; }
+    /// <summary>Receives a step per action when set (pre- and post-flight only).</summary>
+    public ProgressTracker? Progress { get; set; }
 
     public string DcsInstallPath => Environment.ExpandEnvironmentVariables(Config.Dcs.InstallPath);
     public string SavedGamesPath => Environment.ExpandEnvironmentVariables(Config.Dcs.SavedGames);
@@ -27,6 +29,24 @@ public sealed class ActionContext(RampConfig config, Profile profile, SessionJou
         return Environment.ExpandEnvironmentVariables(s);
     }
 
+    /// <summary>
+    /// How many progress steps a list of actions will report: enabled actions, with groups expanded
+    /// into their children. Conditions aren't evaluated here; a skipped action still counts as a step.
+    /// </summary>
+    public static int CountSteps(RampConfig cfg, IEnumerable<ActionBase> actions, int depth = 0)
+    {
+        if (depth > 9) return 0;
+        var n = 0;
+        foreach (var a in actions)
+        {
+            if (!a.Enabled) continue;
+            if (a is GroupAction g)
+                n += cfg.Groups.TryGetValue(g.Ref, out var list) ? CountSteps(cfg, list, depth + 1) : 0;
+            else n++;
+        }
+        return n;
+    }
+
     /// <summary>Run a list of actions in order, honouring enabled / when / delaySeconds / continueOnError.</summary>
     public async Task RunAsync(IEnumerable<ActionBase> actions)
     {
@@ -39,27 +59,35 @@ public sealed class ActionContext(RampConfig config, Profile profile, SessionJou
             if (action.When != null && !action.When.Evaluate())
             {
                 Log.Info($"  – skip {label} (condition false: {action.When.Describe()})");
+                Progress?.Skip(action.ProgressText, "not needed now", CountSteps(Config, [action]));
                 continue;
             }
             if (action.DelaySeconds > 0)
                 await Task.Delay(TimeSpan.FromSeconds(action.DelaySeconds), Token);
 
             Log.Info($"  ▸ {label}");
+            // Groups aren't steps of their own; their children report individually.
+            var step = action is GroupAction ? null : Progress;
+            step?.BeginStep(action.ProgressText);
             try
             {
                 await action.ExecuteAsync(this);
+                step?.EndStep();
             }
             catch (OperationCanceledException) when (Token.IsCancellationRequested)
             {
+                step?.EndStep(failed: true, note: "cancelled");
                 throw;
             }
             catch (AbortSessionException)
             {
+                step?.EndStep();
                 throw;
             }
             catch (Exception ex)
             {
                 Log.Error($"    {label} failed", ex);
+                step?.EndStep(failed: true, note: ex.Message);
                 if (!action.ContinueOnError)
                     throw new ActionFailedException(label, ex);
             }

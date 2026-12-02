@@ -23,6 +23,8 @@ public sealed class SessionRunner
     public event Action<SessionState>? StateChanged;
     /// <summary>(title, message, isError)</summary>
     public event Action<string, string, bool>? Notify;
+    /// <summary>Step-by-step progress for pre-flight and post-flight/restore (raised on a worker thread).</summary>
+    public event Action<ProgressUpdate>? Progress;
 
     public static Profile SelectProfile(RampConfig cfg, string? name, bool quiet = false)
     {
@@ -65,30 +67,43 @@ public sealed class SessionRunner
         var dcsName = cfg.Dcs.ProcessName;
         Log.Info($"=== Session start: profile \"{profile.Name}\" ===");
 
+        var progress = new ProgressTracker(RaiseProgress);
+        var preFlightOpen = true; // until DCS is up (or we're waiting for it), the window reports pre-flight
         try
         {
             SetState(SessionState.PreFlight);
             ctx.Phase = FlightPhase.PreFlight;
+            var dcsRunning = ProcessHelper.IsRunning(dcsName);
+            progress.BeginPhase($"Pre-flight · {profile.Name}",
+                ActionContext.CountSteps(cfg, profile.PreFlight) + (launchDcs && !dcsRunning ? 1 : 0));
+            ctx.Progress = progress;
             await ctx.RunAsync(profile.PreFlight);
+            ctx.Progress = null;
 
             if (ProcessHelper.IsRunning(dcsName))
             {
                 Log.Info("DCS already running – attaching.");
+                progress.Finish("DCS is already running");
             }
             else if (launchDcs)
             {
                 SetState(SessionState.LaunchingDcs);
+                progress.BeginStep("Starting DCS");
                 LaunchDcs(ctx);
                 if (!await ProcessHelper.WaitForStartAsync(dcsName, TimeSpan.FromSeconds(cfg.Dcs.StartTimeoutSeconds), ctx.Token))
                     throw new System.TimeoutException($"DCS did not start within {cfg.Dcs.StartTimeoutSeconds}s.");
+                progress.EndStep();
+                progress.Finish("DCS is starting – have a good flight");
             }
             else
             {
                 SetState(SessionState.WaitingForDcs);
                 Log.Info("Ready – waiting for DCS to be started.");
+                progress.Finish("Ready – start DCS when you're ready");
                 RaiseNotify("Ready for DCS", "Pre-flight done. Start DCS when you're ready.", false);
                 while (!ProcessHelper.IsRunning(dcsName)) await Task.Delay(1000, ctx.Token);
             }
+            preFlightOpen = false;
 
             SetState(SessionState.InFlight);
             ctx.Phase = FlightPhase.InFlight;
@@ -114,7 +129,11 @@ public sealed class SessionRunner
         }
         finally
         {
-            await TeardownAsync(cfg, profile, journal);
+            ctx.Progress = null;
+            if (preFlightOpen && State is SessionState.PreFlight or SessionState.LaunchingDcs)
+                progress.Finish("Stopped – putting things back");
+            await TeardownAsync(cfg, profile, journal, progress);
+            progress.Dispose();
             _cts = null;
             cts.Dispose();
             ActiveProfile = null;
@@ -171,35 +190,54 @@ public sealed class SessionRunner
         }
     }
 
-    private async Task TeardownAsync(RampConfig cfg, Profile profile, SessionJournal journal)
+    private async Task TeardownAsync(RampConfig cfg, Profile profile, SessionJournal journal, ProgressTracker progress)
     {
         // Teardown is never cancelled – it's what puts the PC back.
-        var ctx = new ActionContext(cfg, profile, journal, CancellationToken.None) { Phase = FlightPhase.PostFlight };
+        var ctx = new ActionContext(cfg, profile, journal, CancellationToken.None)
+            { Phase = FlightPhase.PostFlight, Progress = progress };
         SetState(SessionState.PostFlight);
+        var postSteps = ActionContext.CountSteps(cfg, profile.PostFlight);
+        progress.BeginPhase($"Post-flight · {profile.Name}", postSteps);
         try { await ctx.RunAsync(profile.PostFlight); }
         catch (Exception ex) { Log.Error("Post-flight failed", ex); }
+        ctx.Progress = null;
 
         if (profile.AutoRestore)
         {
             SetState(SessionState.Restoring);
-            await RestoreAsync(journal);
+            await RestoreAsync(journal, progress); // adds a step per item to the total
+            progress.Finish(progress.HasProblems ? "Done, with warnings – see the log" : "All done – everything is back");
         }
         else if (!journal.IsEmpty)
         {
             Log.Info($"autoRestore is off; {journal.Items.Count} item(s) left for \"Restore previous session\".");
+            progress.Finish($"{journal.Items.Count} item(s) left for \"Restore previous session\"");
         }
+        else progress.Finish(progress.HasProblems ? "Done, with warnings – see the log" : "All done");
     }
 
     /// <summary>Undo everything in the journal, newest first (so companions close before background apps return).</summary>
-    public static async Task RestoreAsync(SessionJournal journal)
+    /// <param name="progress">Optional: reports a step per item (and raises its total to match).</param>
+    public static async Task RestoreAsync(SessionJournal journal, ProgressTracker? progress = null)
     {
         if (journal.IsEmpty) { SessionJournal.Delete(); return; }
         Log.Info($"Restoring {journal.Items.Count} item(s)");
-        foreach (var item in journal.Items.AsEnumerable().Reverse().ToList())
+        var items = journal.Items.AsEnumerable().Reverse().ToList();
+        progress?.AddToTotal(items.Count);
+        foreach (var item in items)
         {
             Log.Info($"  ◂ {item.Label}");
-            try { await RestoreItemAsync(item); }
-            catch (Exception ex) { Log.Error($"    {item.Label} failed", ex); }
+            progress?.BeginStep(ProgressTracker.Capitalise(item.Label));
+            try
+            {
+                await RestoreItemAsync(item);
+                progress?.EndStep();
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"    {item.Label} failed", ex);
+                progress?.EndStep(failed: true, note: ex.Message);
+            }
             journal.Remove(item);
         }
         SessionJournal.Delete();
@@ -282,6 +320,11 @@ public sealed class SessionRunner
     {
         State = s;
         try { StateChanged?.Invoke(s); } catch (Exception ex) { Log.Error("StateChanged handler", ex); }
+    }
+
+    private void RaiseProgress(ProgressUpdate u)
+    {
+        try { Progress?.Invoke(u); } catch (Exception ex) { Log.Debug($"Progress handler: {ex.Message}"); }
     }
 
     private void RaiseNotify(string title, string msg, bool error)

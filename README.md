@@ -32,6 +32,10 @@ If the app or PC dies mid-flight, the next start offers **Restore previous sessi
 
 * **Tray icon:** grey = idle, amber = pre-flight / launching, green = in flight, blue = restoring.
   Double-click = Fly.
+* **Progress window:** during pre-flight and post-flight a small window in the bottom-right corner
+  shows each step as it runs, ticks it off and flags anything that warned or failed. It never takes
+  focus and clicks pass straight through it. It hides itself a few seconds after each phase ends
+  (longer if something went wrong). Turn it off with `"general": { "progressWindow": false }`.
 * **Menu:** Fly (auto profile) · Fly with profile · Prepare & wait for DCS · End session now ·
   Restore previous session · Edit / Reload config · Open log · Start with Windows.
 * **Command line**, which talks to the running tray instance (useful for a Stream Deck button):

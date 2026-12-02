@@ -28,6 +28,7 @@ Keys are camelCase. Enum values are case-insensitive. Paths expand `%ENV%` varia
 | Key | Default | |
 |---|---|---|
 | `notifications` | true | Tray balloons. Warnings always show |
+| `progressWindow` | true | Small always-on-top window listing pre-flight and post-flight steps as they run. Never takes focus; clicks pass through |
 
 ### Profile
 

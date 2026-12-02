@@ -15,6 +15,7 @@
 
   "general": {
     "notifications": true,
+    "progressWindow": true,
   },
 
   // Reusable blocks, included with { "type": "group", "ref": "<name>" }.

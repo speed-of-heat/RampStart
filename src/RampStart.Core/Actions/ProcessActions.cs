@@ -36,6 +36,7 @@ public sealed class LaunchAction : ActionBase
     public bool ForceClose { get; set; }
 
     protected override string Summary => $"launch {ResolvedProcessName ?? TaskName ?? Path}";
+    public override string ProgressText => Name != null ? $"Starting {Name}" : base.ProgressText;
 
     /// <summary>The process this launch tracks (explicit processName, or the exe name for direct launches).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -170,6 +171,7 @@ public sealed class StopAction : ActionBase
         (Process is null ? Processes : Processes.Prepend(Process)).Where(n => !string.IsNullOrWhiteSpace(n));
 
     protected override string Summary => $"stop {string.Join(", ", AllNames)}";
+    public override string ProgressText => Name != null ? $"Stopping {Name}" : base.ProgressText;
 
     public override async Task ExecuteAsync(ActionContext ctx)
     {

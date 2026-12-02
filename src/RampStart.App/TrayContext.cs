@@ -26,6 +26,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly string _configPath;
     private RampConfig? _config;
     private ScanForm? _scanForm;
+    private ProgressForm? _progress;
     private FileSystemWatcher? _configWatcher;
     private System.Windows.Forms.Timer? _reloadDebounce;
     private bool _reloadPending;
@@ -70,6 +71,7 @@ internal sealed class TrayContext : ApplicationContext
             return tcs.Task;
         };
         _runner.Notify += (t, m, err) => _ui.Post(_ => Balloon(t, m, err), null);
+        _runner.Progress += u => _ui.Post(_ => ShowProgress(u), null);
 
         _configPath = AppPaths.ResolveConfigPath(opts.ConfigPath);
         LoadConfig(showSuccess: false);
@@ -131,9 +133,29 @@ internal sealed class TrayContext : ApplicationContext
         if (pending is null) { Balloon("Nothing to restore", "No unfinished session found.", false); return; }
         _ = Task.Run(async () =>
         {
-            await SessionRunner.RestoreAsync(pending);
+            using var progress = new ProgressTracker(u => _ui.Post(_ => ShowProgress(u), null));
+            progress.BeginPhase("Restoring previous session", 0);
+            try { await SessionRunner.RestoreAsync(pending, progress); }
+            catch (Exception ex) { Log.Error("Restore failed", ex); }
+            progress.Finish(progress.HasProblems ? "Done, with warnings – see the log" : "Previous session restored");
             _ui.Post(_ => Balloon("Restored", "Previous session restored.", false), null);
         });
+    }
+
+    /// <summary>Progress window (UI thread). Off when general.progressWindow is false.</summary>
+    private void ShowProgress(ProgressUpdate u)
+    {
+        if (_config?.General.ProgressWindow == false)
+        {
+            _progress?.Hide();
+            return;
+        }
+        try
+        {
+            if (_progress is null || _progress.IsDisposed) _progress = new ProgressForm();
+            _progress.Apply(u);
+        }
+        catch (Exception ex) { Log.Debug($"Progress window: {ex.Message}"); }
     }
 
     /// <summary>
@@ -392,6 +414,7 @@ internal sealed class TrayContext : ApplicationContext
                 "RampStart", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
             return;
         _shutdown.Cancel();
+        _progress?.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         ExitThread();
