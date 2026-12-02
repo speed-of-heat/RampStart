@@ -142,6 +142,12 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
 ## Roadmap
 
 - [x] GUI config editor (profiles/actions list, add/remove/reorder, live validation)
+- [ ] Config editor, round 2
+  - conditions ("Only when") built from fields and pickers instead of typed JSON
+  - lists (processes, roles) edited as lists, not JSON
+  - show problems next to the field they belong to, not only in the status line
+  - new steps start with their required fields filled from a picker (e.g. a running app for "stop")
+  - a test button per step, where it's safe to run on its own
 - [ ] Hardware-neutral profiles, for sharing RampStart beyond one setup
   - Flat: head tracking is optional and varies (Tobii, OpenTrack, TrackIR, none); today's Flat profile assumes Tobii
   - VR: the headset software varies (Varjo Base, SteamVR, Meta/Oculus, Pimax Play, Virtual Desktop…); today's VR profile assumes Varjo
