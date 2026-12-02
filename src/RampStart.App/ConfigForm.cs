@@ -355,6 +355,8 @@ internal sealed class ConfigForm : Form
                 case NodeKind.Profile:
                     SetHeading(_tree.SelectedNode!.Text, "Profile", "Profiles", Section("### Profile") + Blank + Section("## Conditions"));
                     AddFields(typeof(Profile), "profile", info.Path, null);
+                    AddNote("To pick a headset or its audio devices from the lists, power the headset on first " +
+                            "(and start its software): devices that are off aren't listed.");
                     break;
                 case NodeKind.Phase:
                     SetHeading($"{_tree.SelectedNode!.Parent.Text} › {Phases.First(p => p.Key == (string)info.Path.Last).Label}",
@@ -502,7 +504,7 @@ internal sealed class ConfigForm : Form
         {
             ("audio", "device") => CreateAudioDevicePicker(objectPath, key, current, null),
             ("profile", "playbackDevice") => CreateAudioDevicePicker(objectPath, key, current, AudioFlow.Playback),
-            ("profile", "recordingDevice") => CreateAudioDevicePicker(objectPath, key, current, AudioFlow.Recording),
+            ("profile", "microphoneDevice") => CreateAudioDevicePicker(objectPath, key, current, AudioFlow.Microphone),
             ("profile", "when") => CreateWhenEditor(prop.PropertyType, key, current, def, objectPath),
             _ => CreateEditor(prop.PropertyType, key, current, def, objectPath, ensure),
         };
@@ -673,7 +675,7 @@ internal sealed class ConfigForm : Form
                 combo.Items.Add(new AudioDeviceItem(d));
         }
         catch (Exception ex) { Log.Debug($"Listing audio devices: {ex.Message}"); }
-        if (combo.Items.Count == 0) combo.Items.Add("(no connected devices found – type the name)");
+        if (combo.Items.Count == 0) combo.Items.Add("(no connected devices found – is it powered on? Or type the name)");
         combo.Text = original;
 
         combo.SelectionChangeCommitted += (_, _) =>
@@ -721,7 +723,7 @@ internal sealed class ConfigForm : Form
         json.Dock = DockStyle.Fill;
 
         var picker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 0) };
-        picker.Items.Add("Pick the device that should select this profile (e.g. your headset)…");
+        picker.Items.Add("Pick the device that selects this profile (power your headset on first)…");
         picker.SelectedIndex = 0;
         var loaded = false;
         picker.DropDown += (_, _) =>

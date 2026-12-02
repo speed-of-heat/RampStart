@@ -100,7 +100,7 @@ internal static class FieldCatalog
                                          "or hardware + name (\"Varjo Headset Speakers\"). * and ? wildcards. If nothing matches, the log lists your devices.", Key: true),
         ["audio.setDefault"] = new("Make default", "Make it the Windows default device for the roles below.", Key: true),
         ["audio.volume"] = new("Volume (%)", "0–100. Leave empty to keep the current volume.", Key: true),
-        ["audio.flow"] = new("Kind", "playback or recording. Only needed if the name matches one of each."),
+        ["audio.flow"] = new("Kind", "playback or microphone. Only needed if the name matches one of each."),
         ["audio.roles"] = new("Roles", "Which defaults to change, as a JSON list: [\"console\", \"multimedia\", \"communications\"] (all three by default)."),
         ["audio.mute"] = new("Mute", "true mutes, false unmutes; default leaves it alone."),
         ["audio.restore"] = new("Restore after flight", "Put the previous default devices and volume back afterwards (also after a crash, via Restore)."),
@@ -116,8 +116,8 @@ internal static class FieldCatalog
         ["profile.dcsArguments"] = new("DCS arguments", "Added to the DCS arguments for this profile, e.g. --force_enable_VR --force_OpenXR.", Key: true),
         ["profile.playbackDevice"] = new("Playback device", "Made the Windows default at the end of pre-flight (waits up to 30 s for it to appear). " +
                                                             "Pick from the devices connected now, or type a name.", Key: true),
-        ["profile.recordingDevice"] = new("Recording device", "Made the default microphone at the end of pre-flight. Pick from the list or type a name.", Key: true),
-        ["profile.audioVolume"] = new("Volume (%)", "0–100 for both devices above. Leave empty to keep the current volume.", Key: true),
+        ["profile.microphoneDevice"] = new("Microphone", "Made the default microphone at the end of pre-flight. Pick from the list or type a name.", Key: true),
+        ["profile.audioVolume"] = new("Volume (%)", "0–100 for the playback device and microphone above. Leave empty to keep the current volume.", Key: true),
         ["profile.restoreAudio"] = new("Restore audio after flight", "Put the previous default devices and volume back afterwards."),
         ["profile.autoRestore"] = new("Restore after flight", "Put everything back automatically when DCS exits. Off: use the tray's Restore previous session."),
 

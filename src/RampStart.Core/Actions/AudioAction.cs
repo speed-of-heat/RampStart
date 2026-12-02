@@ -13,7 +13,7 @@ public sealed class AudioAction : ActionBase
 {
     /// <summary>Device name as shown in Sound settings ("Speakers"), or "Speakers (Varjo Headset)", or "Varjo Headset Speakers". * and ? wildcards.</summary>
     public string Device { get; set; } = "";
-    /// <summary>playback or recording. Only needed if the name matches a device of each kind.</summary>
+    /// <summary>playback or microphone. Only needed if the name matches a device of each kind.</summary>
     public AudioFlow? Flow { get; set; }
     /// <summary>Make it the default device for the roles in "roles".</summary>
     public bool SetDefault { get; set; } = true;

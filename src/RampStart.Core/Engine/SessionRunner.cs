@@ -144,7 +144,7 @@ public sealed class SessionRunner
         }
     }
 
-    /// <summary>The profile's playbackDevice / recordingDevice settings as audio steps.</summary>
+    /// <summary>The profile's playbackDevice / microphoneDevice settings as audio steps.</summary>
     internal static List<ActionBase> ProfileAudioSteps(Profile p)
     {
         var steps = new List<ActionBase>();
@@ -158,7 +158,7 @@ public sealed class SessionRunner
             });
         }
         Add(p.PlaybackDevice, AudioFlow.Playback, "Playback");
-        Add(p.RecordingDevice, AudioFlow.Recording, "Recording");
+        Add(p.MicrophoneDevice, AudioFlow.Microphone, "Microphone");
         return steps;
     }
 

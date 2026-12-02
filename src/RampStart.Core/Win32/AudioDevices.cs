@@ -2,7 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace RampStart.Core.Win32;
 
-public enum AudioFlow { Playback = 0, Recording = 1 }
+/// <summary>Playback devices (speakers, headphones) and microphones (Windows calls them recording devices).</summary>
+public enum AudioFlow { Playback = 0, Microphone = 1 }
 
 /// <summary>Windows' three "default device" roles. nircmd's setdefaultsounddevice 0/1/2 are these.</summary>
 public enum AudioRole { Console = 0, Multimedia = 1, Communications = 2 }
@@ -17,7 +18,7 @@ public sealed record AudioDevice(string Id, AudioFlow Flow, string Name, string 
 }
 
 /// <summary>
-/// Core Audio (MMDevice API) wrapper: list active playback/recording devices, change the default
+/// Core Audio (MMDevice API) wrapper: list active playback devices and microphones, change the default
 /// device per role, and read or set an endpoint's volume and mute. Replaces nircmd's
 /// setdefaultsounddevice / setsysvolume.
 /// Setting the default uses IPolicyConfig: undocumented, but it's what the Sound control panel itself
@@ -31,7 +32,7 @@ public static class AudioDevices
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
         try
         {
-            foreach (var flow in new[] { AudioFlow.Playback, AudioFlow.Recording })
+            foreach (var flow in new[] { AudioFlow.Playback, AudioFlow.Microphone })
             {
                 enumerator.EnumAudioEndpoints((EDataFlow)flow, DEVICE_STATE_ACTIVE, out var collection);
                 try
@@ -76,7 +77,7 @@ public static class AudioDevices
     private static string FlowText(AudioFlow? flow) => flow switch
     {
         AudioFlow.Playback => "playback ",
-        AudioFlow.Recording => "recording ",
+        AudioFlow.Microphone => "microphone ",
         _ => "",
     };
 

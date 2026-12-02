@@ -114,7 +114,7 @@
       "dcsArguments": "",          // e.g. "--force_enable_VR --force_OpenXR" if you don't use autoexec/options for this
       // Default sound devices for the flight, set at the end of preFlight and put back afterwards.
       "playbackDevice": "Headset (Varjo Headset Audio)",    // headset: its speakers as named in Sound settings
-      "recordingDevice": "Headset (Varjo Headset Audio)",   // headset: its microphone
+      "microphoneDevice": "Headset (Varjo Headset Audio)",  // headset: its microphone
       "audioVolume": 100,
 
       "preFlight": [
@@ -153,7 +153,7 @@
       "name": "Flat",
       "description": "No headset – Tobii eye tracking",
       // no "when": fallback profile
-      // "playbackDevice": "", "recordingDevice": "",   // e.g. your desk speakers; pick them in Edit config…
+      // "playbackDevice": "", "microphoneDevice": "",   // e.g. your desk speakers; pick them in Edit config…
 
       "preFlight": [
         // First, so cancelling leaves nothing to undo. Never updates by itself.
