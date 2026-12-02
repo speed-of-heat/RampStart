@@ -100,10 +100,11 @@
       { "type": "window", "process": "DCS", "operation": "focus", "waitSeconds": 60 },
     ],
 
-    // Varjo headset as default playback + recording device (all three roles), full volume.
-    "varjoAudio": [
-      { "type": "audio", "name": "Varjo speakers", "device": "Varjo Headset Audio", "flow": "playback", "volume": 100 },
-      { "type": "audio", "name": "Varjo microphone", "device": "Varjo Headset Audio", "flow": "recording", "volume": 100 },
+    // VR headset as default playback + recording device (all three roles), full volume.
+    // "device" is the headset's name in Sound settings; for a Varjo Aero that's "Varjo Headset Audio".
+    "headsetAudio": [
+      { "type": "audio", "name": "Headset speakers", "device": "Varjo Headset Audio", "flow": "playback", "volume": 100 },
+      { "type": "audio", "name": "Headset microphone", "device": "Varjo Headset Audio", "flow": "recording", "volume": 100 },
     ],
   },
 
@@ -135,7 +136,7 @@
         },
         { "type": "group", "ref": "companions" },
         // :SetDefaultsforAudio – only if Varjo Base actually came up
-        { "type": "group", "ref": "varjoAudio", "when": { "type": "process", "name": "VarjoBase" } },
+        { "type": "group", "ref": "headsetAudio", "when": { "type": "process", "name": "VarjoBase" } },
         { "type": "group", "ref": "stopVoiceAttack" },
       ],
 
