@@ -61,6 +61,50 @@ public static class AppPaths
     public static string JournalFile => Path.Combine(DataDirectory, "session-journal.json");
     public static string BackupDirectory => Path.Combine(DataDirectory, "backups");
 
+    /// <summary>Backups are kept this long (the same as logs)…</summary>
+    public const int BackupRetentionDays = 14;
+    /// <summary>…except the newest few of each kind, which are kept however old they are.</summary>
+    public const int BackupsAlwaysKept = 3;
+
+    private static readonly System.Text.RegularExpressions.Regex BackupName =
+        new(@"^(?<kind>.+)-(?<stamp>\d{8}-\d{6})\.[^.]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Delete backups older than <see cref="BackupRetentionDays"/> days, keeping the newest
+    /// <see cref="BackupsAlwaysKept"/> of each kind (e.g. "Options-live", "rampstart") so a long break
+    /// from flying never leaves you with none. Age comes from the timestamp in the file name, because
+    /// File.Copy keeps the original's modified time. Files RampStart didn't name are left alone.
+    /// </summary>
+    public static void PruneBackups()
+    {
+        try
+        {
+            var dir = new DirectoryInfo(BackupDirectory);
+            if (!dir.Exists) return;
+            var cutoff = DateTime.Now.AddDays(-BackupRetentionDays);
+            var named = dir.GetFiles()
+                .Select(f => (File: f, Match: BackupName.Match(f.Name)))
+                .Where(x => x.Match.Success)
+                .Select(x => (x.File, Kind: x.Match.Groups["kind"].Value,
+                    Stamp: DateTime.TryParseExact(x.Match.Groups["stamp"].Value, "yyyyMMdd-HHmmss",
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AssumeLocal, out var t) ? t : (DateTime?)null))
+                .Where(x => x.Stamp != null);
+
+            var deleted = 0;
+            foreach (var kind in named.GroupBy(x => x.Kind, StringComparer.OrdinalIgnoreCase))
+            {
+                foreach (var old in kind.OrderByDescending(x => x.Stamp).Skip(BackupsAlwaysKept).Where(x => x.Stamp < cutoff))
+                {
+                    try { old.File.Delete(); deleted++; }
+                    catch (Exception ex) { Log.Debug($"Couldn't delete old backup {old.File.Name}: {ex.Message}"); }
+                }
+            }
+            if (deleted > 0) Log.Debug($"Deleted {deleted} backup(s) older than {BackupRetentionDays} days");
+        }
+        catch (Exception ex) { Log.Debug($"Backup clean-up skipped: {ex.Message}"); }
+    }
+
     /// <summary>
     /// Config lookup: next to the exe first (portable), then %APPDATA%\RampStart.
     /// </summary>

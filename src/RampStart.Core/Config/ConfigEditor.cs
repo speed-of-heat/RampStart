@@ -112,6 +112,7 @@ public static class ConfigEditor
         File.Copy(configPath, backup, overwrite: true);
         File.WriteAllText(configPath, newText);
         Log.Debug($"Config backed up to {backup}");
+        AppPaths.PruneBackups();
     }
 
     /// <summary>Insert "stop" actions (with restore) at the top of a named group.</summary>

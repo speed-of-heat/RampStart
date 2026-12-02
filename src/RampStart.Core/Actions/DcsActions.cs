@@ -91,6 +91,7 @@ public sealed class OptionsPresetAction : ActionBase
             var backup = Path.Combine(AppPaths.BackupDirectory, $"Options-{tag}-{DateTime.Now:yyyyMMdd-HHmmss}.lua");
             File.Copy(dst, backup, overwrite: true);
             Log.Debug($"    backed up {dst} → {backup}");
+            AppPaths.PruneBackups();
         }
         Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
         File.Copy(src, dst, overwrite: true);

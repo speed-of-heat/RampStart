@@ -80,6 +80,7 @@ internal static class Program
 
         Log.Initialise();
         Log.Info($"RampStart {Application.ProductVersion} starting{(Environment.IsPrivilegedProcess ? " (ELEVATED)" : "")}");
+        AppPaths.PruneBackups();
 
         if (Environment.IsPrivilegedProcess && UserWantsNormalRestart(opts))
         {
