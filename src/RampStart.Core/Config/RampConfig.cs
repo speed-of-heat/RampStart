@@ -55,6 +55,15 @@ public sealed class Profile
     /// <summary>Appended to dcs.arguments for this profile (e.g. "--force_enable_VR --force_OpenXR").</summary>
     public string? DcsArguments { get; set; }
 
+    /// <summary>Default playback device for this profile, set at the end of pre-flight (see AudioDevices.Find for names).</summary>
+    public string? PlaybackDevice { get; set; }
+    /// <summary>Default recording device for this profile.</summary>
+    public string? RecordingDevice { get; set; }
+    /// <summary>Volume 0–100 for those devices; unset keeps the current volume.</summary>
+    public int? AudioVolume { get; set; }
+    /// <summary>Put the previous default devices and volume back after the flight.</summary>
+    public bool RestoreAudio { get; set; } = true;
+
     /// <summary>Before DCS is launched: stop things that hurt performance, start companions.</summary>
     public List<ActionBase> PreFlight { get; set; } = new();
     /// <summary>Once the DCS process is detected: things that need DCS up (VoiceAttack), window tidying.</summary>

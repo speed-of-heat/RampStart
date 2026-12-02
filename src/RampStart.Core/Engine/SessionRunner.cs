@@ -74,10 +74,12 @@ public sealed class SessionRunner
             SetState(SessionState.PreFlight);
             ctx.Phase = FlightPhase.PreFlight;
             var dcsRunning = ProcessHelper.IsRunning(dcsName);
+            var audioSteps = ProfileAudioSteps(profile);
             progress.BeginPhase($"Pre-flight · {profile.Name}",
-                ActionContext.CountSteps(cfg, profile.PreFlight) + (launchDcs && !dcsRunning ? 1 : 0));
+                ActionContext.CountSteps(cfg, profile.PreFlight) + audioSteps.Count + (launchDcs && !dcsRunning ? 1 : 0));
             ctx.Progress = progress;
             await ctx.RunAsync(profile.PreFlight);
+            await ctx.RunAsync(audioSteps); // last, so headset software started above has had time to bring its audio up
             ctx.Progress = null;
 
             if (ProcessHelper.IsRunning(dcsName))
@@ -140,6 +142,24 @@ public sealed class SessionRunner
             SetState(SessionState.Idle);
             Log.Info("=== Session end ===");
         }
+    }
+
+    /// <summary>The profile's playbackDevice / recordingDevice settings as audio steps.</summary>
+    internal static List<ActionBase> ProfileAudioSteps(Profile p)
+    {
+        var steps = new List<ActionBase>();
+        void Add(string? device, AudioFlow flow, string label)
+        {
+            if (string.IsNullOrWhiteSpace(device)) return;
+            steps.Add(new AudioAction
+            {
+                Type = "audio", Name = $"{label}: {device}", Device = device, Flow = flow,
+                Volume = p.AudioVolume, Restore = p.RestoreAudio, WaitSeconds = 30,
+            });
+        }
+        Add(p.PlaybackDevice, AudioFlow.Playback, "Playback");
+        Add(p.RecordingDevice, AudioFlow.Recording, "Recording");
+        return steps;
     }
 
     /// <summary>Stop waiting and go straight to post-flight + restore.</summary>

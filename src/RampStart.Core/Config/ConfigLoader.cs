@@ -68,6 +68,7 @@ public static class ConfigLoader
         foreach (var p in cfg.Profiles)
         {
             if (string.IsNullOrWhiteSpace(p.Name)) yield return "A profile is missing \"name\".";
+            if (p.AudioVolume is < 0 or > 100) yield return $"profile \"{p.Name}\": audioVolume must be 0–100";
             if (p.When != null)
                 foreach (var e in p.When.Validate()) yield return $"profile \"{p.Name}\" when: {e}";
             foreach (var e in ValidateList(cfg, p.PreFlight, $"profile \"{p.Name}\" preFlight")) yield return e;

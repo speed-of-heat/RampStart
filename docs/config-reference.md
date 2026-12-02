@@ -35,8 +35,11 @@ Keys are camelCase. Enum values are case-insensitive. Paths expand `%ENV%` varia
 | Key | |
 |---|---|
 | `name`, `description` | |
-| `when` | Condition, explained below |
+| `when` | Condition, explained below. In **Edit config…** you can pick your headset from the USB devices plugged in now |
 | `dcsArguments` | Appended to `dcs.arguments` |
+| `playbackDevice`, `recordingDevice` | Made the Windows default (all three roles) at the end of preFlight, waiting up to 30 s for the device to appear. Names as for the `audio` step; in **Edit config…** you pick them from the devices connected now |
+| `audioVolume` | 0–100 for both devices; unset keeps the current volume |
+| `restoreAudio` | Default true: the previous default devices and volume come back after the flight |
 | `preFlight`, `inFlight`, `postFlight` | Action lists |
 | `autoRestore` | Default true. If false, undo items are kept for **Restore previous session** |
 

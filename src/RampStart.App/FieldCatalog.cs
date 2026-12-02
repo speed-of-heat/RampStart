@@ -111,9 +111,14 @@ internal static class FieldCatalog
         // ---- profile
         ["profile.name"] = new("Name", "Shown in the tray's Fly with profile menu.", Key: true),
         ["profile.description"] = new("Description", "A note for yourself."),
-        ["profile.when"] = new("Use when", "Fly picks the first profile whose condition is true (or that has none), e.g.\n" +
-                                            "{ \"type\": \"device\", \"instanceId\": \"*VID_2F9A&PID_0200*\" }", Key: true),
+        ["profile.when"] = new("Use when", "Fly picks the first profile whose condition is true (or that has none). " +
+                                            "Use the list underneath to pick your headset from the USB devices plugged in now.", Key: true),
         ["profile.dcsArguments"] = new("DCS arguments", "Added to the DCS arguments for this profile, e.g. --force_enable_VR --force_OpenXR.", Key: true),
+        ["profile.playbackDevice"] = new("Playback device", "Made the Windows default at the end of pre-flight (waits up to 30 s for it to appear). " +
+                                                            "Pick from the devices connected now, or type a name.", Key: true),
+        ["profile.recordingDevice"] = new("Recording device", "Made the default microphone at the end of pre-flight. Pick from the list or type a name.", Key: true),
+        ["profile.audioVolume"] = new("Volume (%)", "0–100 for both devices above. Leave empty to keep the current volume.", Key: true),
+        ["profile.restoreAudio"] = new("Restore audio after flight", "Put the previous default devices and volume back afterwards."),
         ["profile.autoRestore"] = new("Restore after flight", "Put everything back automatically when DCS exits. Off: use the tray's Restore previous session."),
 
         // ---- settings

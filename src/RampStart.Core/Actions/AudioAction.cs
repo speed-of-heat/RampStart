@@ -25,12 +25,27 @@ public sealed class AudioAction : ActionBase
     public bool? Mute { get; set; }
     /// <summary>After the flight, put back the previous default devices and volume.</summary>
     public bool Restore { get; set; }
+    /// <summary>Wait up to this long for the device to appear (a headset still powering up).</summary>
+    public double WaitSeconds { get; set; }
 
     protected override string Summary => $"audio {Device}";
 
     public override Task ExecuteAsync(ActionContext ctx) => Task.Run(() =>
     {
-        var dev = AudioDevices.Find(Device, Flow);
+        AudioDevice dev;
+        var deadline = DateTime.UtcNow.AddSeconds(Math.Max(0, WaitSeconds));
+        var waiting = false;
+        while (true)
+        {
+            try { dev = AudioDevices.Find(Device, Flow); break; }
+            catch (InvalidOperationException) when (DateTime.UtcNow < deadline)
+            {
+                if (!waiting) Log.Info($"    waiting up to {WaitSeconds:0}s for \"{Device}\"");
+                waiting = true;
+                ctx.Token.WaitHandle.WaitOne(1000);
+                ctx.Token.ThrowIfCancellationRequested();
+            }
+        }
         var flow = dev.Flow.ToString().ToLowerInvariant();
 
         if (SetDefault && Roles.Count > 0)

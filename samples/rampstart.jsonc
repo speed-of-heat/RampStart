@@ -100,24 +100,22 @@
       { "type": "window", "process": "DCS", "operation": "focus", "waitSeconds": 60 },
     ],
 
-    // VR headset as default playback + recording device (all three roles), full volume.
-    // "device" is the headset's name in Sound settings; for a Varjo Aero that's "Varjo Headset Audio".
-    // In Edit config…, the Device field lists the audio devices connected now, so you can pick yours.
-    "headsetAudio": [
-      { "type": "audio", "name": "Headset speakers", "device": "Varjo Headset Audio", "flow": "playback", "volume": 100 },
-      { "type": "audio", "name": "Headset microphone", "device": "Varjo Headset Audio", "flow": "recording", "volume": 100 },
-    ],
   },
 
   // Tried in order; the first whose "when" is true is used by "Fly".
   "profiles": [
     {
       // This profile is set up for a Varjo Aero. For another headset, change the lines marked "headset":
-      // the device that picks this profile, the headset's own software, and the audio group's condition.
+      // the device that picks this profile, the headset's own software, and its audio devices.
+      // In Edit config… you can pick the device and the audio devices from what's connected.
       "name": "VR",
       "description": "VR headset powered on",
       "when": { "type": "device", "instanceId": "*VID_2F9A&PID_0200*" },   // headset: Varjo Aero's USB ID
       "dcsArguments": "",          // e.g. "--force_enable_VR --force_OpenXR" if you don't use autoexec/options for this
+      // Default sound devices for the flight, set at the end of preFlight and put back afterwards.
+      "playbackDevice": "Headset (Varjo Headset Audio)",    // headset: its speakers as named in Sound settings
+      "recordingDevice": "Headset (Varjo Headset Audio)",   // headset: its microphone
+      "audioVolume": 100,
 
       "preFlight": [
         // First, so cancelling leaves nothing to undo. Never updates by itself.
@@ -137,8 +135,6 @@
           "closeOnExit": "ifStarted", "closeMethod": "scheduledTask", "closeTaskName": "KillVarjoBase",
         },
         { "type": "group", "ref": "companions" },
-        // Headset audio, only if the headset software actually came up.
-        { "type": "group", "ref": "headsetAudio", "when": { "type": "process", "name": "VarjoBase" } },   // headset: its software's process
         { "type": "group", "ref": "stopVoiceAttack" },
       ],
 
@@ -157,6 +153,7 @@
       "name": "Flat",
       "description": "No headset – Tobii eye tracking",
       // no "when": fallback profile
+      // "playbackDevice": "", "recordingDevice": "",   // e.g. your desk speakers; pick them in Edit config…
 
       "preFlight": [
         // First, so cancelling leaves nothing to undo. Never updates by itself.

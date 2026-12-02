@@ -498,9 +498,14 @@ internal sealed class ConfigForm : Form
         var current = (_doc.Find(objectPath) as JObject)?[key];
         var def = defaults is null ? null : SafeGet(prop, defaults);
         var label = new Label { Text = meta.Label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 14, 3) };
-        var editor = scope == "audio" && key == "device"
-            ? CreateAudioDevicePicker(objectPath, current)
-            : CreateEditor(prop.PropertyType, key, current, def, objectPath, ensure);
+        var editor = (scope, key) switch
+        {
+            ("audio", "device") => CreateAudioDevicePicker(objectPath, key, current, null),
+            ("profile", "playbackDevice") => CreateAudioDevicePicker(objectPath, key, current, AudioFlow.Playback),
+            ("profile", "recordingDevice") => CreateAudioDevicePicker(objectPath, key, current, AudioFlow.Recording),
+            ("profile", "when") => CreateWhenEditor(prop.PropertyType, key, current, def, objectPath),
+            _ => CreateEditor(prop.PropertyType, key, current, def, objectPath, ensure),
+        };
         editor.Margin = new Padding(3, 4, 3, 4);
         editor.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         var tip = (meta.Help.Length > 0 ? meta.Help + "\n\n" : "") + $"{key}: {DescribeType(prop.PropertyType, def)}";
@@ -652,15 +657,16 @@ internal sealed class ConfigForm : Form
     }
 
     /// <summary>
-    /// The audio step's Device field: type a name, or pick from the devices connected right now.
-    /// Picking also sets "flow" (playback/recording) if it isn't set, so the name can't be ambiguous.
+    /// An audio device field: type a name, or pick from the devices connected right now.
+    /// With no fixed flow (the audio step), picking also sets the step's "flow" if it isn't set,
+    /// so the name can't be ambiguous.
     /// </summary>
-    private Control CreateAudioDevicePicker(JPath objectPath, JNode? current)
+    private Control CreateAudioDevicePicker(JPath objectPath, string key, JNode? current, AudioFlow? fixedFlow)
     {
         var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 360 };
         var original = (current as JValue)?.String ?? "";
         var flowText = (_doc.Find(objectPath) as JObject)?.GetString("flow");
-        AudioFlow? flow = Enum.TryParse<AudioFlow>(flowText, ignoreCase: true, out var f) ? f : null;
+        AudioFlow? flow = fixedFlow ?? (Enum.TryParse<AudioFlow>(flowText, ignoreCase: true, out var f) ? f : null);
         try
         {
             foreach (var d in AudioDevices.List().Where(d => flow is null || d.Flow == flow).OrderBy(d => d.Flow).ThenBy(d => d.FriendlyName))
@@ -677,7 +683,7 @@ internal sealed class ConfigForm : Form
             original = d.FriendlyName;
             ApplyEdit(doc =>
             {
-                doc.SetProperty(objectPath, "device", JsoncDocument.Quote(d.FriendlyName));
+                doc.SetProperty(objectPath, key, JsoncDocument.Quote(d.FriendlyName));
                 if (flow is null)
                     doc.SetProperty(objectPath, "flow", JsoncDocument.Literal(d.Flow));
             });
@@ -690,13 +696,63 @@ internal sealed class ConfigForm : Form
             if (combo.SelectedItem is AudioDeviceItem) return; // handled above
             var text = combo.Text.Trim();
             if (text == original || text.StartsWith("(no connected", StringComparison.Ordinal)) return;
-            if (ApplyEdit(doc => doc.SetProperty(objectPath, "device", text.Length == 0 ? null : JsoncDocument.Quote(text))))
+            if (ApplyEdit(doc => doc.SetProperty(objectPath, key, text.Length == 0 ? null : JsoncDocument.Quote(text))))
                 original = text;
         }
         combo.TextUpdate += (_, _) => _pendingCommit = Commit;
         combo.Leave += (_, _) => Commit();
         combo.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { Commit(); e.SuppressKeyPress = true; } };
         return combo;
+    }
+
+    /// <summary>A connected USB device in the "Use when" picker.</summary>
+    private sealed record UsbDeviceItem(UsbDevice Device)
+    {
+        public override string ToString() => $"{Device.Name}   ({Device.VidPid.Replace("&", " ")})";
+    }
+
+    /// <summary>
+    /// The profile's "Use when": the condition as JSON, plus a list of the USB devices plugged in now.
+    /// Picking one (your headset) writes { "type": "device", "instanceId": "*VID_xxxx&PID_yyyy*" }.
+    /// </summary>
+    private Control CreateWhenEditor(Type propType, string key, JNode? current, object? def, JPath objectPath)
+    {
+        var json = CreateEditor(propType, key, current, def, objectPath, null);
+        json.Dock = DockStyle.Fill;
+
+        var picker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 0) };
+        picker.Items.Add("Pick the device that should select this profile (e.g. your headset)…");
+        picker.SelectedIndex = 0;
+        var loaded = false;
+        picker.DropDown += (_, _) =>
+        {
+            if (loaded) return;
+            loaded = true;
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                foreach (var d in DeviceHelper.ListUsbDevices()) picker.Items.Add(new UsbDeviceItem(d));
+                if (picker.Items.Count == 1) picker.Items.Add("(no USB devices found)");
+            }
+            catch (Exception ex) { picker.Items.Add($"(couldn't list devices: {ex.Message})"); }
+            finally { Cursor = Cursors.Default; }
+        };
+        picker.SelectionChangeCommitted += (_, _) =>
+        {
+            if (picker.SelectedItem is not UsbDeviceItem { Device: var d }) return;
+            _pendingCommit = null;
+            var condition = $"{{ \"type\": \"device\", \"instanceId\": {JsoncDocument.Quote(d.Pattern)} }}";
+            ApplyEdit(doc => doc.SetProperty(objectPath, key, condition));
+            BeginInvoke(new Action(ShowSelected));
+        };
+        _tips.SetToolTip(picker, "Lists USB devices plugged in now. Power your headset on first.\n" +
+                                 "The profile is then used whenever that device is connected.");
+
+        var panel = new TableLayoutPanel { ColumnCount = 1, RowCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        panel.Controls.Add(json, 0, 0);
+        panel.Controls.Add(picker, 0, 1);
+        return panel;
     }
 
     private JPath EnsureObject(JPath parent, string name, int index)
