@@ -102,6 +102,7 @@
 
     // VR headset as default playback + recording device (all three roles), full volume.
     // "device" is the headset's name in Sound settings; for a Varjo Aero that's "Varjo Headset Audio".
+    // In Edit config…, the Device field lists the audio devices connected now, so you can pick yours.
     "headsetAudio": [
       { "type": "audio", "name": "Headset speakers", "device": "Varjo Headset Audio", "flow": "playback", "volume": 100 },
       { "type": "audio", "name": "Headset microphone", "device": "Varjo Headset Audio", "flow": "recording", "volume": 100 },
@@ -111,10 +112,11 @@
   // Tried in order; the first whose "when" is true is used by "Fly".
   "profiles": [
     {
+      // This profile is set up for a Varjo Aero. For another headset, change the lines marked "headset":
+      // the device that picks this profile, the headset's own software, and the audio group's condition.
       "name": "VR",
-      "description": "Varjo Aero powered on",
-      // :IsVRHeadsetOnTest
-      "when": { "type": "device", "instanceId": "*VID_2F9A&PID_0200*" },
+      "description": "VR headset powered on",
+      "when": { "type": "device", "instanceId": "*VID_2F9A&PID_0200*" },   // headset: Varjo Aero's USB ID
       "dcsArguments": "",          // e.g. "--force_enable_VR --force_OpenXR" if you don't use autoexec/options for this
 
       "preFlight": [
@@ -128,15 +130,15 @@
           "type": "launch", "name": "OFXR Bridge", "enabled": false,   // was commented out in the .bat
           "path": "D:\\Games\\OFXR Bridge\\OFXRBridgeTray.exe",
         },
-        {
+        {   // headset: its runtime software
           "type": "launch", "name": "Varjo Base",
           "via": "scheduledTask", "taskName": "LaunchVarjoBase", "processName": "VarjoBase",
           "waitForStartSeconds": 20, "waitAfterSeconds": 10,
           "closeOnExit": "ifStarted", "closeMethod": "scheduledTask", "closeTaskName": "KillVarjoBase",
         },
         { "type": "group", "ref": "companions" },
-        // :SetDefaultsforAudio – only if Varjo Base actually came up
-        { "type": "group", "ref": "headsetAudio", "when": { "type": "process", "name": "VarjoBase" } },
+        // Headset audio, only if the headset software actually came up.
+        { "type": "group", "ref": "headsetAudio", "when": { "type": "process", "name": "VarjoBase" } },   // headset: its software's process
         { "type": "group", "ref": "stopVoiceAttack" },
       ],
 

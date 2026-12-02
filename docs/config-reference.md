@@ -104,7 +104,7 @@ Put it first in `preFlight`, so cancelling leaves nothing to undo.
 
 ### `audio` – default sound device and volume
 Replaces nircmd's `setdefaultsounddevice` and `setsysvolume`.
-`device`: the name shown in Sound settings (`Speakers`), the full name (`Speakers (Varjo Headset)`) or hardware + name (`Varjo Headset Speakers`); `*` and `?` wildcards. If nothing matches, the error lists your active devices.
+`device`: the name shown in Sound settings (`Speakers`), the full name (`Speakers (Varjo Headset)`) or hardware + name (`Varjo Headset Speakers`); `*` and `?` wildcards. If nothing matches, the error lists your active devices. In **Edit config…** the Device field lists the devices connected now, so you can pick yours (that also fills in `flow`).
 `flow`: `playback` | `recording`, only needed if the name matches one of each.
 `setDefault` (true): make it the default for each of `roles` (`console`, `multimedia`, `communications`; all three by default, like nircmd 0, 1 and 2).
 `volume`: 0–100. `mute`: true | false. Unset leaves them as they are.

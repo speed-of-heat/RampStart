@@ -96,7 +96,7 @@ internal static class FieldCatalog
         ["dcsUpdateCheck.url"] = new("Page", "Where the latest version is read from. Must be https."),
 
         // ---- audio
-        ["audio.device"] = new("Device", "Name as shown in Sound settings (\"Speakers\"), the full name (\"Speakers (Varjo Headset)\") " +
+        ["audio.device"] = new("Device", "Pick from the devices connected now, or type a name: as shown in Sound settings (\"Speakers\"), the full name (\"Speakers (Varjo Headset)\") " +
                                          "or hardware + name (\"Varjo Headset Speakers\"). * and ? wildcards. If nothing matches, the log lists your devices.", Key: true),
         ["audio.setDefault"] = new("Make default", "Make it the Windows default device for the roles below.", Key: true),
         ["audio.volume"] = new("Volume (%)", "0–100. Leave empty to keep the current volume.", Key: true),

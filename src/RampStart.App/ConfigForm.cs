@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using RampStart.Core;
 using RampStart.Core.Actions;
 using RampStart.Core.Config;
+using RampStart.Core.Win32;
 
 namespace RampStart.App;
 
@@ -471,7 +472,7 @@ internal sealed class ConfigForm : Form
             (meta.Key || obj?[key] != null ? main : more).Add((prop, key, meta));
         }
 
-        foreach (var f in main) AddField(f.Prop, f.Key, f.Meta, objectPath, ensure, defaults);
+        foreach (var f in main) AddField(scope, f.Prop, f.Key, f.Meta, objectPath, ensure, defaults);
         if (more.Count == 0) return;
 
         var toggle = new LinkLabel
@@ -489,15 +490,17 @@ internal sealed class ConfigForm : Form
         _fields.SetColumnSpan(toggle, 2);
         _fields.RowCount++;
         if (_showAllFields)
-            foreach (var f in more) AddField(f.Prop, f.Key, f.Meta, objectPath, ensure, defaults);
+            foreach (var f in more) AddField(scope, f.Prop, f.Key, f.Meta, objectPath, ensure, defaults);
     }
 
-    private void AddField(PropertyInfo prop, string key, FieldMeta meta, JPath objectPath, Func<JPath>? ensure, object? defaults)
+    private void AddField(string scope, PropertyInfo prop, string key, FieldMeta meta, JPath objectPath, Func<JPath>? ensure, object? defaults)
     {
         var current = (_doc.Find(objectPath) as JObject)?[key];
         var def = defaults is null ? null : SafeGet(prop, defaults);
         var label = new Label { Text = meta.Label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 14, 3) };
-        var editor = CreateEditor(prop.PropertyType, key, current, def, objectPath, ensure);
+        var editor = scope == "audio" && key == "device"
+            ? CreateAudioDevicePicker(objectPath, current)
+            : CreateEditor(prop.PropertyType, key, current, def, objectPath, ensure);
         editor.Margin = new Padding(3, 4, 3, 4);
         editor.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         var tip = (meta.Help.Length > 0 ? meta.Help + "\n\n" : "") + $"{key}: {DescribeType(prop.PropertyType, def)}";
@@ -640,6 +643,60 @@ internal sealed class ConfigForm : Form
             if (e.KeyCode == Keys.Escape) { box.Text = original; _pendingCommit = null; e.SuppressKeyPress = true; }
         };
         return box;
+    }
+
+    /// <summary>What the audio device picker lists: one connected device.</summary>
+    private sealed record AudioDeviceItem(AudioDevice Device)
+    {
+        public override string ToString() => $"{Device.FriendlyName}   ({Device.Flow.ToString().ToLowerInvariant()})";
+    }
+
+    /// <summary>
+    /// The audio step's Device field: type a name, or pick from the devices connected right now.
+    /// Picking also sets "flow" (playback/recording) if it isn't set, so the name can't be ambiguous.
+    /// </summary>
+    private Control CreateAudioDevicePicker(JPath objectPath, JNode? current)
+    {
+        var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 360 };
+        var original = (current as JValue)?.String ?? "";
+        var flowText = (_doc.Find(objectPath) as JObject)?.GetString("flow");
+        AudioFlow? flow = Enum.TryParse<AudioFlow>(flowText, ignoreCase: true, out var f) ? f : null;
+        try
+        {
+            foreach (var d in AudioDevices.List().Where(d => flow is null || d.Flow == flow).OrderBy(d => d.Flow).ThenBy(d => d.FriendlyName))
+                combo.Items.Add(new AudioDeviceItem(d));
+        }
+        catch (Exception ex) { Log.Debug($"Listing audio devices: {ex.Message}"); }
+        if (combo.Items.Count == 0) combo.Items.Add("(no connected devices found – type the name)");
+        combo.Text = original;
+
+        combo.SelectionChangeCommitted += (_, _) =>
+        {
+            if (combo.SelectedItem is not AudioDeviceItem { Device: var d }) return;
+            _pendingCommit = null;
+            original = d.FriendlyName;
+            ApplyEdit(doc =>
+            {
+                doc.SetProperty(objectPath, "device", JsoncDocument.Quote(d.FriendlyName));
+                if (flow is null)
+                    doc.SetProperty(objectPath, "flow", JsoncDocument.Literal(d.Flow));
+            });
+            BeginInvoke(new Action(ShowSelected)); // show the plain name (and flow) in the fields
+        };
+
+        void Commit()
+        {
+            _pendingCommit = null;
+            if (combo.SelectedItem is AudioDeviceItem) return; // handled above
+            var text = combo.Text.Trim();
+            if (text == original || text.StartsWith("(no connected", StringComparison.Ordinal)) return;
+            if (ApplyEdit(doc => doc.SetProperty(objectPath, "device", text.Length == 0 ? null : JsoncDocument.Quote(text))))
+                original = text;
+        }
+        combo.TextUpdate += (_, _) => _pendingCommit = Commit;
+        combo.Leave += (_, _) => Commit();
+        combo.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { Commit(); e.SuppressKeyPress = true; } };
+        return combo;
     }
 
     private JPath EnsureObject(JPath parent, string name, int index)
