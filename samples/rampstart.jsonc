@@ -102,8 +102,8 @@
 
     // Varjo headset as default playback + recording device (all three roles), full volume.
     "varjoAudio": [
-      { "type": "audio", "name": "Varjo speakers", "device": "Varjo Headset Speakers", "flow": "playback", "volume": 100 },
-      { "type": "audio", "name": "Varjo microphone", "device": "Varjo Headset Microphone", "flow": "recording", "volume": 100 },
+      { "type": "audio", "name": "Varjo speakers", "device": "Varjo Headset Audio", "flow": "playback", "volume": 100 },
+      { "type": "audio", "name": "Varjo microphone", "device": "Varjo Headset Audio", "flow": "recording", "volume": 100 },
     ],
   },
 
