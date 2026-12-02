@@ -29,6 +29,7 @@ public static class Log
 
     public static void Write(LogLevel level, string msg)
     {
+        msg = Redact(msg);
         var line = $"{DateTime.Now:HH:mm:ss.fff} [{level.ToString().ToUpperInvariant(),-5}] {msg}";
         lock (Gate)
         {
@@ -39,6 +40,73 @@ public static class Log
             }
         }
         try { Written?.Invoke(level, line); } catch { }
+    }
+
+    // ---------- redaction ----------
+
+    /// <summary>
+    /// Folders written back as their environment variable, most specific first, so a log can be shared
+    /// without giving away the user name, computer name or folder layout.
+    /// </summary>
+    private static readonly string[] FolderVariables =
+    {
+        "OneDriveCommercial", "OneDriveConsumer", "OneDrive",
+        "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "USERPROFILE", "PUBLIC",
+        "ProgramFiles(x86)", "ProgramW6432", "ProgramFiles", "CommonProgramFiles(x86)", "CommonProgramFiles",
+        "ProgramData", "SystemRoot",
+    };
+
+    private static readonly Lazy<(System.Text.RegularExpressions.Regex Pattern, string Token)[]> Redactions =
+        new(BuildRedactions);
+
+    private static (System.Text.RegularExpressions.Regex, string)[] BuildRedactions()
+    {
+        const System.Text.RegularExpressions.RegexOptions opts =
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant;
+        // A match must end at a path boundary: C:\Users\dream must not eat the start of C:\Users\dreamer.
+        const string boundary = @"(?![^\\/\s""';,)\]])";
+
+        var pairs = new List<(string Value, string Token)>();
+        foreach (var name in FolderVariables)
+        {
+            var v = Environment.GetEnvironmentVariable(name)?.TrimEnd('\\', '/');
+            if (string.IsNullOrEmpty(v) || v.Length < 4 || !Path.IsPathRooted(v)) continue; // never "C:" alone
+            if (pairs.Any(p => string.Equals(p.Value, v, StringComparison.OrdinalIgnoreCase))) continue; // TEMP = TMP etc.
+            pairs.Add((v, $"%{name}%"));
+        }
+
+        // Longest value first, so the most specific variable wins whatever order the list is in.
+        var list = pairs.OrderByDescending(p => p.Value.Length)
+            .Select(p => (new System.Text.RegularExpressions.Regex(
+                System.Text.RegularExpressions.Regex.Escape(p.Value) + boundary, opts), p.Token))
+            .ToList();
+
+        // DOMAIN\user (taskkill filters, service accounts), then the computer name on its own (\\PC, PC\...).
+        var user = Environment.UserName;
+        var domain = Environment.GetEnvironmentVariable("USERDOMAIN") ?? Environment.UserDomainName;
+        if (!string.IsNullOrEmpty(user) && !string.IsNullOrEmpty(domain))
+            list.Add((new System.Text.RegularExpressions.Regex(
+                @"(?<![\w-])" + System.Text.RegularExpressions.Regex.Escape($"{domain}\\{user}") + @"(?![\w-])", opts),
+                "%USERDOMAIN%\\%USERNAME%"));
+        var computer = Environment.MachineName;
+        if (computer.Length >= 3)
+            list.Add((new System.Text.RegularExpressions.Regex(
+                @"(?<![\w-])" + System.Text.RegularExpressions.Regex.Escape(computer) + @"(?![\w-])", opts),
+                "%COMPUTERNAME%"));
+        return list.ToArray();
+    }
+
+    /// <summary>Replace the user's own folders, account and computer name with %VARIABLES%.</summary>
+    public static string Redact(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        try
+        {
+            foreach (var (pattern, token) in Redactions.Value)
+                text = pattern.Replace(text, token.Replace("$", "$$"));
+        }
+        catch { /* logging must never throw */ }
+        return text;
     }
 
     private static void PruneOldLogs(int keep)

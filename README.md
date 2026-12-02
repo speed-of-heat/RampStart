@@ -32,6 +32,9 @@ If the app or PC dies mid-flight, the next start offers **Restore previous sessi
 
 * **Tray icon:** grey = idle, amber = pre-flight / launching, green = in flight, blue = restoring.
   Double-click = Fly.
+* **Log:** `%LOCALAPPDATA%\RampStart\logs`, kept for 14 days. Your own folders, account and computer
+  name are written as environment variables (`%USERPROFILE%`, `%LOCALAPPDATA%`,
+  `%USERDOMAIN%\%USERNAME%`, `%COMPUTERNAME%`...), so a log can be shared as it is.
 * **Progress window:** during pre-flight and post-flight a small window in the bottom-right corner
   shows each step as it runs, ticks it off and flags anything that warned or failed. It never takes
   focus and clicks pass straight through it. It hides itself a few seconds after each phase ends
