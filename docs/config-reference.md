@@ -62,7 +62,7 @@ Every action takes these keys:
 `path`, `arguments`, `workingDirectory`, `processName` (defaults to the exe name),
 `via`: `direct` | `scheduledTask` (+`taskName`) | `shell` (for `shell:appsFolder\…` targets),
 `window`: `normal` | `minimized` | `hidden`,
-`skipIfRunning` (true), `restartIfRunning`, `waitForStartSeconds`, `waitAfterSeconds`,
+`skipIfRunning` (true), `restartIfRunning`, `restartIfAudioChanged` (restart only if it's been running since before this session switched a default sound device – e.g. VoiceAttack), `waitForStartSeconds`, `waitAfterSeconds`,
 `closeOnExit`: `never` | `ifStarted` | `always`,
 `closeMethod`: `graceful` | `kill` | `scheduledTask` (+`closeTaskName`), `closeTimeoutSeconds` (10), `forceClose`.
 

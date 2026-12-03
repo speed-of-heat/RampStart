@@ -58,6 +58,7 @@ public sealed class AudioAction : ActionBase
                 if (before == dev.Id) continue;
                 AudioDevices.SetDefault(dev.Id, role);
                 changed.Add(role);
+                ctx.AudioChangedUtc = DateTime.UtcNow;
                 if (before != null) previous[role.ToString()] = before;
             }
             Log.Info(changed.Count == 0

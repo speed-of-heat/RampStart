@@ -30,6 +30,8 @@ internal static class FieldCatalog
         ["launch.window"] = new("Window", "How it starts: normal, minimized or hidden."),
         ["launch.skipIfRunning"] = new("Skip if running", "Don't start a second copy if it's already running."),
         ["launch.restartIfRunning"] = new("Restart if running", "Close and start it again if it's already running (e.g. VoiceAttack once DCS is up)."),
+        ["launch.restartIfAudioChanged"] = new("Restart if sound changed", "Restart it only if it has been running since before this session switched a default sound device " +
+                                                                    "(VoiceAttack picks its microphone and speakers when it starts)."),
         ["launch.waitForStartSeconds"] = new("Wait for start (seconds)", "Wait up to this long for its process to appear."),
         ["launch.waitAfterSeconds"] = new("Wait after (seconds)", "Fixed pause after starting, for apps that need time to settle."),
         ["launch.closeOnExit"] = new("Close after flight", "never, ifStarted (only if RampStart started it) or always."),

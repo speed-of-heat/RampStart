@@ -13,6 +13,8 @@ public sealed class ActionContext(RampConfig config, Profile profile, SessionJou
     public CancellationToken Token { get; } = token;
     public FlightPhase Phase { get; set; }
     internal int Depth { get; set; }
+    /// <summary>When an audio step last changed a default sound device in this session.</summary>
+    public DateTime? AudioChangedUtc { get; set; }
     /// <summary>Receives a step per action when set (pre- and post-flight only).</summary>
     public ProgressTracker? Progress { get; set; }
 

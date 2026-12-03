@@ -23,6 +23,11 @@ public sealed class LaunchAction : ActionBase
     public bool SkipIfRunning { get; set; } = true;
     /// <summary>Close and relaunch if already running (e.g. VoiceAttack after DCS starts).</summary>
     public bool RestartIfRunning { get; set; }
+    /// <summary>
+    /// Close and relaunch only if it has been running since before this session changed a default
+    /// sound device (apps like VoiceAttack pick their audio devices when they start).
+    /// </summary>
+    public bool RestartIfAudioChanged { get; set; }
     /// <summary>Wait up to this long for the process to appear.</summary>
     public double WaitForStartSeconds { get; set; }
     /// <summary>Fixed pause after starting (some apps need settling time).</summary>
@@ -42,6 +47,23 @@ public sealed class LaunchAction : ActionBase
     [System.Text.Json.Serialization.JsonIgnore]
     public string? TrackedProcessName => ResolvedProcessName;
 
+    /// <summary>True if any running copy started before this session's last default-device change.</summary>
+    private static bool StartedBeforeAudioChange(ActionContext ctx, string proc)
+    {
+        if (ctx.AudioChangedUtc is not { } changed) return false;
+        var procs = ProcessHelper.Find(proc);
+        try
+        {
+            foreach (var p in procs)
+            {
+                try { if (p.StartTime.ToUniversalTime() < changed) return true; }
+                catch { return true; } // can't tell: restart to be safe
+            }
+            return false;
+        }
+        finally { foreach (var p in procs) p.Dispose(); }
+    }
+
     private string? ResolvedProcessName =>
         !string.IsNullOrWhiteSpace(ProcessName) ? ProcessName
         : Via == LaunchVia.Direct && !string.IsNullOrWhiteSpace(Path)
@@ -53,9 +75,13 @@ public sealed class LaunchAction : ActionBase
         var proc = ResolvedProcessName;
         var running = proc != null && ProcessHelper.IsRunning(proc);
 
-        if (running && RestartIfRunning)
+        var restart = running && (RestartIfRunning || (RestartIfAudioChanged && StartedBeforeAudioChange(ctx, proc!)));
+        if (running && !restart && RestartIfAudioChanged)
+            Log.Info($"    {proc} running and the sound devices haven't changed since it started – leaving it");
+        if (restart)
         {
-            Log.Info($"    {proc} running – restarting it");
+            Log.Info(RestartIfRunning ? $"    {proc} running – restarting it"
+                                      : $"    {proc} has been running since before the sound devices changed – restarting it");
             await StopProcessAsync(ctx, proc!, CloseMethod, CloseTaskName,
                 TimeSpan.FromSeconds(CloseTimeoutSeconds), ForceClose);
             running = ProcessHelper.IsRunning(proc!);
@@ -123,7 +149,7 @@ public sealed class LaunchAction : ActionBase
             yield return "needs \"path\"";
         if (CloseMethod == CloseMethod.ScheduledTask && string.IsNullOrWhiteSpace(CloseTaskName))
             yield return "closeMethod \"scheduledTask\" needs \"closeTaskName\"";
-        if ((CloseOnExit != CloseOnExit.Never || RestartIfRunning) && ResolvedProcessName is null)
+        if ((CloseOnExit != CloseOnExit.Never || RestartIfRunning || RestartIfAudioChanged) && ResolvedProcessName is null)
             yield return "closeOnExit/restartIfRunning need \"processName\" (it can't be inferred for this launch method)";
     }
 }
