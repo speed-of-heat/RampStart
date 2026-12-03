@@ -13,6 +13,8 @@ internal sealed record StartupOptions(string? Command, string? Profile, string? 
     /// RampStart.exe                 start the tray app
     /// RampStart.exe --fly [profile] run a session (launches DCS)
     /// RampStart.exe --wait [profile] pre-flight, then wait for DCS to be started elsewhere
+    /// RampStart.exe --hold [profile] like --fly, but DCS closing doesn't end the session (repeat flights)
+    /// RampStart.exe --start-dcs      start DCS while a session is waiting for it
     /// RampStart.exe --end           end the current session (post-flight + restore now)
     /// RampStart.exe --restore       restore a previous unfinished session
     /// RampStart.exe --exit          close the tray app (refused while a session is running)
@@ -31,6 +33,8 @@ internal sealed record StartupOptions(string? Command, string? Profile, string? 
             {
                 case "--fly": cmd = "fly"; profile = Next(); break;
                 case "--wait": cmd = "wait"; profile = Next(); break;
+                case "--hold": cmd = "hold"; profile = Next(); break;
+                case "--start-dcs": cmd = "startdcs"; break;
                 case "--end": cmd = "end"; break;
                 case "--restore": cmd = "restore"; break;
                 case "--exit": cmd = "exit"; break;

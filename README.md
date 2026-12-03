@@ -35,6 +35,10 @@ If the app or PC dies mid-flight, the next start offers **Restore previous sessi
 * **Log:** `%LOCALAPPDATA%\RampStart\logs`, kept for 14 days. Your own folders, account and computer
   name are written as environment variables (`%USERPROFILE%`, `%LOCALAPPDATA%`,
   `%USERDOMAIN%\%USERNAME%`, `%COMPUTERNAME%`...), so a log can be shared as it is.
+* **Fly & hold (repeat flights):** like Fly, but closing DCS doesn't end the session. Pre-flight stays in
+  place, the in-flight steps run again each time DCS starts, and the tray menu offers **Start DCS** for the
+  next run. Post-flight and restore only run when you **End session**. Useful for back-to-back runs on a
+  fresh DCS each time, e.g. performance testing.
 * **Progress window:** during pre-flight and post-flight a small window in the bottom-right corner
   shows each step as it runs, ticks it off and flags anything that warned or failed. It never takes
   focus and clicks pass straight through it. It hides itself a few seconds after each phase ends
@@ -46,6 +50,8 @@ If the app or PC dies mid-flight, the next start offers **Restore previous sessi
   ```
   RampStart.exe --fly [profile]    run a session
   RampStart.exe --wait [profile]   pre-flight, then wait for DCS to be started some other way
+  RampStart.exe --hold [profile]   like --fly, but closing DCS doesn't end the session (repeat flights)
+  RampStart.exe --start-dcs        start DCS while a session is waiting for it
   RampStart.exe --end              end the current session now
   RampStart.exe --restore          restore an unfinished session
   RampStart.exe --exit             close the tray app (refused while a session is running)

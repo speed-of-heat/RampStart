@@ -15,10 +15,15 @@ public enum SessionState { Idle, PreFlight, LaunchingDcs, WaitingForDcs, InFligh
 public sealed class SessionRunner
 {
     private CancellationTokenSource? _cts;
+    private ActionContext? _ctx;
 
     public SessionState State { get; private set; } = SessionState.Idle;
     public string? ActiveProfile { get; private set; }
     public bool IsBusy => State != SessionState.Idle;
+    /// <summary>Hold mode: DCS closing doesn't end the session; only End session does.</summary>
+    public bool Holding { get; private set; }
+    /// <summary>Waiting for DCS, so "Start DCS" makes sense.</summary>
+    public bool CanStartDcs => State == SessionState.WaitingForDcs && _ctx != null;
 
     public event Action<SessionState>? StateChanged;
     /// <summary>(title, message, isError)</summary>
@@ -48,7 +53,12 @@ public sealed class SessionRunner
     /// true: RampStart launches DCS. false: prepare, then wait (indefinitely) for DCS to be started
     /// some other way – handy while migrating off DCS Updater.
     /// </param>
-    public async Task FlyAsync(RampConfig cfg, string? profileName, bool launchDcs = true)
+    /// <param name="hold">
+    /// true: when DCS closes, keep everything pre-flight did and wait for DCS to start again
+    /// (in-flight steps run again each time); post-flight and restore only run on End session.
+    /// For back-to-back runs, e.g. performance testing on a fresh DCS each time.
+    /// </param>
+    public async Task FlyAsync(RampConfig cfg, string? profileName, bool launchDcs = true, bool hold = false)
     {
         if (IsBusy) throw new InvalidOperationException("A session is already running.");
 
@@ -64,8 +74,10 @@ public sealed class SessionRunner
         var cts = new CancellationTokenSource();
         _cts = cts;
         var ctx = new ActionContext(cfg, profile, journal, cts.Token);
+        _ctx = ctx;
+        Holding = hold;
         var dcsName = cfg.Dcs.ProcessName;
-        Log.Info($"=== Session start: profile \"{profile.Name}\" ===");
+        Log.Info($"=== Session start: profile \"{profile.Name}\"{(hold ? " (hold: repeat flights until End session)" : "")} ===");
 
         var progress = new ProgressTracker(RaiseProgress);
         var preFlightOpen = true; // until DCS is up (or we're waiting for it), the window reports pre-flight
@@ -107,14 +119,25 @@ public sealed class SessionRunner
             }
             preFlightOpen = false;
 
-            SetState(SessionState.InFlight);
-            ctx.Phase = FlightPhase.InFlight;
-            Log.Info("DCS is running.");
-            try { await ctx.RunAsync(profile.InFlight); }
-            catch (ActionFailedException ex) { Log.Error(ex.Message); } // DCS is up; still wait for it to close.
+            for (var flight = 1; ; flight++)
+            {
+                SetState(SessionState.InFlight);
+                ctx.Phase = FlightPhase.InFlight;
+                Log.Info(hold ? $"DCS is running (flight {flight})." : "DCS is running.");
+                try { await ctx.RunAsync(profile.InFlight); }
+                catch (ActionFailedException ex) { Log.Error(ex.Message); } // DCS is up; still wait for it to close.
 
-            await WaitForDcsExitAsync(cfg, ctx.Token);
-            Log.Info("DCS has exited.");
+                await WaitForDcsExitAsync(cfg, ctx.Token);
+                Log.Info("DCS has exited.");
+                if (!hold) break;
+
+                // Hold: leave pre-flight in place and wait for the next run.
+                ctx.Phase = FlightPhase.PreFlight;
+                SetState(SessionState.WaitingForDcs);
+                Log.Info("Holding – pre-flight left in place. Waiting for DCS to start again (or End session).");
+                RaiseNotify("DCS closed – holding", "Pre-flight is still in place. Start DCS again, or End session to put things back.", false);
+                while (!ProcessHelper.IsRunning(dcsName)) await Task.Delay(1000, ctx.Token);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -136,6 +159,8 @@ public sealed class SessionRunner
                 progress.Finish("Stopped – putting things back");
             await TeardownAsync(cfg, profile, journal, progress);
             progress.Dispose();
+            _ctx = null;
+            Holding = false;
             _cts = null;
             cts.Dispose();
             ActiveProfile = null;
@@ -164,6 +189,20 @@ public sealed class SessionRunner
 
     /// <summary>Stop waiting and go straight to post-flight + restore.</summary>
     public void EndSession() => _cts?.Cancel();
+
+    /// <summary>Launch DCS now, while the session is waiting for it (Prepare &amp; wait, or holding between runs).</summary>
+    public void StartDcs()
+    {
+        var ctx = _ctx;
+        if (State != SessionState.WaitingForDcs || ctx is null) return;
+        if (ProcessHelper.IsRunning(ctx.Config.Dcs.ProcessName)) { Log.Info("DCS is already running."); return; }
+        try { LaunchDcs(ctx); }
+        catch (Exception ex)
+        {
+            Log.Error("Could not start DCS", ex);
+            RaiseNotify("Could not start DCS", ex.Message, true);
+        }
+    }
 
     private static void LaunchDcs(ActionContext ctx)
     {

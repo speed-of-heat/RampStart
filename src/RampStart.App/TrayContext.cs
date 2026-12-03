@@ -98,6 +98,8 @@ internal sealed class TrayContext : ApplicationContext
         {
             case "fly": StartSession(profile, launchDcs: true); break;
             case "wait": StartSession(profile, launchDcs: false); break;
+            case "hold": StartSession(profile, launchDcs: true, hold: true); break;
+            case "startdcs": _runner.StartDcs(); break;
             case "end": _runner.EndSession(); break;
             case "restore": RestorePrevious(); break;
             case "exit":
@@ -111,14 +113,14 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
-    private void StartSession(string? profile, bool launchDcs)
+    private void StartSession(string? profile, bool launchDcs, bool hold = false)
     {
         if (_runner.IsBusy) { Balloon("Session running", $"Already in a session ({_runner.ActiveProfile}).", false); return; }
         if (_config is null && !LoadConfig(showSuccess: false)) return;
         var cfg = _config!;
         _ = Task.Run(async () =>
         {
-            try { await _runner.FlyAsync(cfg, profile, launchDcs); }
+            try { await _runner.FlyAsync(cfg, profile, launchDcs, hold); }
             catch (Exception ex)
             {
                 Log.Error("Could not start session", ex);
@@ -355,7 +357,10 @@ internal sealed class TrayContext : ApplicationContext
 
         if (busy)
         {
-            _menu.Items.Add(new ToolStripLabel($"{Describe(_runner.State)} – {_runner.ActiveProfile}") { Font = new Font(_menu.Font, FontStyle.Bold) });
+            var holdTag = _runner.Holding ? "holding · " : "";
+            _menu.Items.Add(new ToolStripLabel($"{holdTag}{Describe(_runner.State)} – {_runner.ActiveProfile}") { Font = new Font(_menu.Font, FontStyle.Bold) });
+            if (_runner.CanStartDcs)
+                _menu.Items.Add(new ToolStripMenuItem("Start DCS", null, (_, _) => _runner.StartDcs()) { Font = new Font(_menu.Font, FontStyle.Bold) });
             _menu.Items.Add("End session now (post-flight && restore)", null, (_, _) => _runner.EndSession());
         }
         else if (_config != null)
@@ -370,14 +375,21 @@ internal sealed class TrayContext : ApplicationContext
 
             var withProfile = new ToolStripMenuItem("Fly with profile");
             var prepOnly = new ToolStripMenuItem("Prepare && wait for DCS");
+            var hold = new ToolStripMenuItem("Fly && hold (repeat flights)")
+            {
+                ToolTipText = "Like Fly, but closing DCS doesn't end the session: pre-flight stays in place and you can\n" +
+                              "start DCS again from this menu. Post-flight and restore run when you End session.",
+            };
             foreach (var p in _config.Profiles)
             {
                 var name = p.Name;
                 withProfile.DropDownItems.Add(name, null, (_, _) => StartSession(name, true)).ToolTipText = p.Description;
                 prepOnly.DropDownItems.Add(name, null, (_, _) => StartSession(name, false)).ToolTipText = p.Description;
+                hold.DropDownItems.Add(name, null, (_, _) => StartSession(name, true, hold: true)).ToolTipText = p.Description;
             }
             _menu.Items.Add(withProfile);
             _menu.Items.Add(prepOnly);
+            _menu.Items.Add(hold);
         }
         else
         {
@@ -457,7 +469,7 @@ internal sealed class TrayContext : ApplicationContext
     private const int MaxCommandBytes = 512; // "fly|<profile name>" is a few dozen
     private static readonly TimeSpan CommandReadTimeout = TimeSpan.FromSeconds(5);
     private static readonly HashSet<string> PipeCommands =
-        new(StringComparer.Ordinal) { "show", "fly", "wait", "end", "restore", "exit" };
+        new(StringComparer.Ordinal) { "show", "fly", "wait", "hold", "startdcs", "end", "restore", "exit" };
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private async Task PipeServerLoop(CancellationToken ct)
