@@ -163,6 +163,15 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
 - [x] Scan view: running apps by VRAM/RAM/CPU, one click to add a `stop` rule (comment-preserving config edit)
 - [x] DCS update check before launch (notify or ask; never auto-updates) and from the tray menu
 - [x] Built-in audio default-device action (drop the nircmd dependency)
+- [ ] Scheduled tasks for elevated apps, created for you
+  - when a step targets an app that runs elevated (spotted by Scan or the editor: its token can't be read
+    without admin), offer to create the start and stop tasks RampStart needs, instead of making them by hand
+  - one UAC prompt at setup time only; RampStart itself stays non-elevated
+  - tasks in a RampStart\ folder in Task Scheduler, run as the current user, "highest privileges", and
+    the stop task filtered to the user's own processes (as with today's kill tasks)
+  - fill in via/taskName, closeMethod/closeTaskName (launch) or method/taskName (stop) on the step
+  - warn when the app's exe is in a folder the user can write to: an elevated task pointing there is a
+    way for anything running as the user to get admin; and offer to remove the tasks again
 - [ ] Power plan / timer resolution / Process Lasso profile actions
 - [ ] Per-session summary: what was stopped, started, restored, and how long it took
 - [ ] JSON schema for editor autocomplete
