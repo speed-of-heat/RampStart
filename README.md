@@ -166,7 +166,10 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
 - [ ] Scheduled tasks for elevated apps, created for you
   - when a step targets an app that runs elevated (spotted by Scan or the editor: its token can't be read
     without admin), offer to create the start and stop tasks RampStart needs, instead of making them by hand
-  - one UAC prompt at setup time only; RampStart itself stays non-elevated
+  - one UAC prompt at setup time only; RampStart itself stays non-elevated. A "Create tasks…" button starts a
+    one-shot elevated copy (RampStart.exe --create-tasks …) that only creates or removes RampStart\ tasks of
+    the two fixed shapes, checks every argument, and exits; no long-lived elevated helper to talk to
+  - the same route could make service steps work without running RampStart as admin
   - tasks in a RampStart\ folder in Task Scheduler, run as the current user, "highest privileges", and
     the stop task filtered to the user's own processes (as with today's kill tasks)
   - fill in via/taskName, closeMethod/closeTaskName (launch) or method/taskName (stop) on the step
