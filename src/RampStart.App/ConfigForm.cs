@@ -71,6 +71,12 @@ internal sealed class ConfigForm : Form
     private readonly ToolTip _tips = new() { AutoPopDelay = 30000, InitialDelay = 300 };
     private readonly LinkLabel _status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
     private string _statusDetail = "";
+    /// <summary>Problems from the last validation, with locations where known.</summary>
+    private IReadOnlyList<ConfigProblem> _problems = Array.Empty<ConfigProblem>();
+    /// <summary>The fields on show: their labels and editors by key, and the object they edit.</summary>
+    private readonly Dictionary<string, (Label Label, Control Editor, string Tip)> _fieldRows = new(StringComparer.OrdinalIgnoreCase);
+    private JPath? _fieldsPath;
+    private readonly ContextMenuStrip _problemMenu = new();
 
     private readonly ToolStrip _tools = new() { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top, Padding = new Padding(6, 2, 6, 2) };
     private readonly ToolStripDropDownButton _add = new("+ Add");
@@ -139,8 +145,20 @@ internal sealed class ConfigForm : Form
         _close.Click += (_, _) => Close();
         _status.LinkClicked += (_, _) =>
         {
-            if (_statusDetail.Length > 0)
-                MessageBox.Show(this, _statusDetail, "Config problems", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (_problems.Count == 1) GoTo(_problems[0]);
+            else if (_problems.Count > 1)
+            {
+                // Several: let the user pick which one to go to.
+                _problemMenu.Items.Clear();
+                foreach (var pr in _problems)
+                {
+                    var problem = pr;
+                    _problemMenu.Items.Add(FriendlyProblem(problem), null, (_, _) => GoTo(problem));
+                }
+                _problemMenu.Show(_status, new Point(0, 0), ToolStripDropDownDirection.AboveRight);
+            }
+            else if (_statusDetail.Length > 0)
+                MessageBox.Show(this, _statusDetail, "RampStart config", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         };
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false };
@@ -337,6 +355,8 @@ internal sealed class ConfigForm : Form
         foreach (var ctl in old) ctl.Dispose();
         _fields.RowStyles.Clear();
         _fields.RowCount = 0;
+        _fieldRows.Clear();
+        _fieldsPath = null;
         _subtitle.Text = "";
 
         var info = Selected;
@@ -392,6 +412,7 @@ internal sealed class ConfigForm : Form
         {
             AddNote($"Can't show this item: {ex.Message}");
         }
+        MarkProblemFields();
         _fields.ResumeLayout();
         UpdateChrome();
     }
@@ -471,7 +492,9 @@ internal sealed class ConfigForm : Form
         foreach (var (prop, key) in ConfigProperties(t))
         {
             var meta = FieldCatalog.Get(scope, key);
-            (meta.Key || obj?[key] != null ? main : more).Add((prop, key, meta));
+            var hasProblem = _problems.Any(p => p.Key != null && p.Path != null && p.Path.Equals(objectPath) &&
+                                                string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase));
+            (meta.Key || hasProblem || obj?[key] != null ? main : more).Add((prop, key, meta));
         }
 
         foreach (var f in main) AddField(scope, f.Prop, f.Key, f.Meta, objectPath, ensure, defaults);
@@ -516,6 +539,8 @@ internal sealed class ConfigForm : Form
         _fields.Controls.Add(label, 0, _fields.RowCount);
         _fields.Controls.Add(editor, 1, _fields.RowCount);
         _fields.RowCount++;
+        _fieldRows[key] = (label, editor, tip);
+        _fieldsPath = objectPath;
     }
 
     private static object? SafeGet(PropertyInfo p, object o)
@@ -1372,14 +1397,92 @@ internal sealed class ConfigForm : Form
         try
         {
             ConfigLoader.LoadText(_doc.Text);
+            _problems = Array.Empty<ConfigProblem>();
             SetStatus("✓ Config is valid", error: false);
         }
         catch (Exception ex)
         {
-            var lines = ex.Message.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            var first = lines.Length > 1 && lines[0].EndsWith(':') ? lines[1].TrimStart('•', ' ') : lines.FirstOrDefault() ?? ex.Message;
-            SetStatus($"⚠ {first}{(lines.Length > 2 ? $"  (+{lines.Length - 2} more – click)" : "  (click for details)")}", error: true);
+            _problems = ex is ConfigException ce ? ce.Problems : new[] { new ConfigProblem(ex.Message) };
+            var first = FriendlyProblem(_problems[0]);
+            var hint = _problems[0].Path != null ? "click to go there" : "click for details";
+            SetStatus($"⚠ {first}  ({(_problems.Count > 1 ? $"+{_problems.Count - 1} more – " : "")}{hint})", error: true);
             _statusDetail = ex.Message;
+        }
+        MarkProblemFields();
+    }
+
+    /// <summary>
+    /// A problem in the editor's terms: the tree item's name and the field's label, e.g.
+    /// "FFB Bridge: needs Program" rather than group "companions"[3] (launch "FFB Bridge"): needs "path".
+    /// </summary>
+    private string FriendlyProblem(ConfigProblem p)
+    {
+        if (p.Path is null || p.Detail is null) return p.Message;
+        var node = NodeFor(p.Path);
+        var where = node?.Text ?? p.Path.ToString();
+        var detail = p.Detail;
+        if (p.Key != null)
+        {
+            var label = FieldCatalog.Get(ScopeOf(p.Path), p.Key).Label;
+            detail = detail.Replace($"\"{p.Key}\"", label);
+            if (detail.StartsWith(p.Key + " ", StringComparison.Ordinal)) detail = label + detail[p.Key.Length..];
+        }
+        return $"{where}: {detail}";
+    }
+
+    /// <summary>Catalog scope for an item: its step type, "profile", "dcs" or "general".</summary>
+    private string ScopeOf(JPath path) =>
+        path.Count == 1 ? (string)path.Last
+        : path.Count == 2 && path.Segments[0] is "profiles" ? "profile"
+        : (_doc.Find(path) as JObject)?.GetString("type") ?? "";
+
+    /// <summary>The tree node for a path, or for the nearest item above it.</summary>
+    private TreeNode? NodeFor(JPath path)
+    {
+        var nodes = AllNodes().Where(n => n.Tag is NodeInfo).ToList();
+        for (var p = path; p.Count > 0; p = p.Parent)
+        {
+            var hit = nodes.FirstOrDefault(n => ((NodeInfo)n.Tag!).Path.Equals(p));
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    /// <summary>Select the item a problem is in and put the cursor in the field it's about.</summary>
+    private void GoTo(ConfigProblem p)
+    {
+        if (p.Path is null || NodeFor(p.Path) is not { } node)
+        {
+            MessageBox.Show(this, p.Message, "RampStart config", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        node.EnsureVisible();
+        if (_tree.SelectedNode != node) _tree.SelectedNode = node; // shows its fields
+        if (p.Key is null) { _tree.Focus(); return; }
+        if (!_fieldRows.ContainsKey(p.Key) && !_showAllFields)
+        {
+            _showAllFields = true; // the field may be under More settings
+            ShowSelected();
+        }
+        if (_fieldRows.TryGetValue(p.Key, out var row))
+        {
+            _fieldsHost.ScrollControlIntoView(row.Editor);
+            BeginInvoke(new Action(() => row.Editor.Focus()));
+        }
+    }
+
+    /// <summary>Red labels (and the problem in the tooltip) on the fields on show that have problems.</summary>
+    private void MarkProblemFields()
+    {
+        foreach (var (key, row) in _fieldRows)
+        {
+            var problems = _problems.Where(p => p.Key != null && p.Path != null && _fieldsPath != null &&
+                                                p.Path.Equals(_fieldsPath) &&
+                                                string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase)).ToList();
+            row.Label.ForeColor = problems.Count > 0 ? Color.Firebrick : SystemColors.ControlText;
+            var tip = problems.Count > 0 ? "⚠ " + string.Join("\n⚠ ", problems.Select(FriendlyProblem)) + "\n\n" + row.Tip : row.Tip;
+            _tips.SetToolTip(row.Label, tip);
+            _tips.SetToolTip(row.Editor, tip);
         }
     }
 

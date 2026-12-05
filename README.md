@@ -151,7 +151,7 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
 - [ ] Config editor, round 2
   - conditions ("Only when") built from fields and pickers instead of typed JSON
   - lists (processes, roles) edited as lists, not JSON
-  - show problems next to the field they belong to, not only in the status line
+  - ~~show problems next to the field they belong to~~ (done: red field labels, click the status line to jump there)
   - new steps start with their required fields filled from a picker (e.g. a running app for "stop")
   - a test button per step, where it's safe to run on its own
 - [ ] Hardware-neutral profiles, for sharing RampStart beyond one setup
