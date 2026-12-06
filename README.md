@@ -39,6 +39,10 @@ If the app or PC dies mid-flight, the next start offers **Restore previous sessi
   place, the in-flight steps run again each time DCS starts, and the tray menu offers **Start DCS** for the
   next run. Post-flight and restore only run when you **End session**. Useful for back-to-back runs on a
   fresh DCS each time, e.g. performance testing.
+* **Adding apps:** in **Scan running apps**, tick apps, pick a group or phase and whether to *stop* them
+  (clean-up, restored afterwards) or *start* them (companion apps), then **Add**. Or drag a program, a
+  shortcut (including Start-menu shortcuts to Store apps) or an internet shortcut (e.g. a Steam game)
+  from Explorer or the desktop onto a group, phase or step in **Edit config…**.
 * **Progress window:** during pre-flight and post-flight a small window in the bottom-right corner
   shows each step as it runs, ticks it off and flags anything that warned or failed. It never takes
   focus and clicks pass straight through it. It hides itself a few seconds after each phase ends
@@ -154,17 +158,15 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
   - ~~show problems next to the field they belong to~~ (done: red field labels, click the status line to jump there)
   - new steps start with their required fields filled from a picker (e.g. a running app for "stop")
   - a test button per step, where it's safe to run on its own
-  - Scan: add a running app to any group or phase, as a "start" step (companion) as well as a "stop" step
-    (clean-up), with the path, process name and window settings filled in from the running process
-  - drag an .exe or a shortcut (.lnk, including Start-menu and Store-app shortcuts) from Explorer or the
-    desktop onto a group or phase in the editor to add a "start" step for it
+  - ~~Scan: add a running app to any group or phase, as a start or a stop step~~ (done)
+  - ~~drag an .exe or a shortcut onto a group or phase in the editor to add a start step~~ (done)
 - [ ] Hardware-neutral profiles, for sharing RampStart beyond one setup
   - Flat: head tracking is optional and varies (Tobii, OpenTrack, TrackIR, none); today's Flat profile assumes Tobii
   - VR: the headset software varies (Varjo Base, SteamVR, Meta/Oculus, Pimax Play, Virtual Desktop…); today's VR profile assumes Varjo
   - a "what do you use?" setup step in the editor that fills in the right launch/stop/condition steps
     per tool from built-in templates, alongside the existing headset and audio device pickers
   - make the sample config neutral, with the Varjo/Tobii versions as worked examples
-- [x] Scan view: running apps by VRAM/RAM/CPU, one click to add a `stop` rule (comment-preserving config edit)
+- [x] Scan view: running apps by VRAM/RAM/CPU; add them to any group or phase as a `stop` (clean-up) or `launch` (companion) step
 - [x] DCS update check before launch (notify or ask; never auto-updates) and from the tray menu
 - [x] Built-in audio default-device action (drop the nircmd dependency)
 - [ ] Scheduled tasks for elevated apps, created for you

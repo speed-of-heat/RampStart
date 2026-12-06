@@ -109,6 +109,31 @@ public static class ConfigEditor
         AppPaths.PruneBackups();
     }
 
+    /// <summary>
+    /// Append steps (JSON objects, one line each) to a group or a profile phase, creating the phase if it's
+    /// missing. Each gets the trailing comment, if any. Returns how many were added.
+    /// </summary>
+    public static int AddSteps(string configPath, JPath arrayPath, IReadOnlyList<string> steps, string? comment)
+    {
+        if (steps.Count == 0) return 0;
+        var doc = new JsoncDocument(File.ReadAllText(configPath));
+        if (doc.Find(arrayPath) is null)
+        {
+            if (arrayPath.Count == 3 && arrayPath.Segments[0] is "profiles" && doc.Find(arrayPath.Parent) is JObject)
+                doc.Ensure(arrayPath.Parent, (string)arrayPath.Last, array: true);
+            else throw new ConfigException($"There's nothing at {arrayPath} in {configPath}.");
+        }
+        foreach (var step in steps)
+        {
+            var count = (doc.Find(arrayPath) as JArray)?.Items.Count
+                        ?? throw new ConfigException($"{arrayPath} in {configPath} isn't a list.");
+            doc.InsertItem(arrayPath, count, step, comment);
+        }
+        ValidateAndWrite(configPath, doc.Text);
+        Log.Info($"Added {steps.Count} step(s) to {arrayPath}");
+        return steps.Count;
+    }
+
     /// <summary>Insert "stop" actions (with restore) at the top of a named group.</summary>
     public static void AddStopEntries(string configPath, string group, IReadOnlyCollection<StopEntry> entries)
     {

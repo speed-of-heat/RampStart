@@ -382,12 +382,14 @@ internal sealed class ConfigForm : Form
                 case NodeKind.Phase:
                     SetHeading($"{_tree.SelectedNode!.Parent.Text} › {Phases.First(p => p.Key == (string)info.Path.Last).Label}",
                         "Steps run top to bottom.", "Profiles", Section("### Profile"));
-                    AddNote("Right-click to add a step. Drag steps to reorder them or move them between phases and groups.");
+                    AddNote("Right-click to add a step, or drag a program or shortcut here from Explorer or the desktop. " +
+                            "Drag steps to reorder them or move them between phases and groups.");
                     break;
                 case NodeKind.Group:
                     SetHeading($"{info.Path.Last}", "Group", "Groups", Section("### `group`"));
                     AddNote($"Runs wherever a \"Run a group\" step names \"{info.Path.Last}\". " +
-                            "Right-click to add steps, rename it (those steps follow) or delete it.");
+                            "Right-click to add steps, rename it (those steps follow) or delete it. " +
+                            "Drag a program or shortcut here from Explorer or the desktop to add a step that starts it.");
                     break;
                 case NodeKind.Action when _doc.Find(info.Path) is JObject o:
                     var type = o.GetString("type") ?? "";
@@ -1124,10 +1126,20 @@ internal sealed class ConfigForm : Form
         };
         _tree.DragOver += (_, e) =>
         {
-            var source = e.Data?.GetData(typeof(TreeNode)) as TreeNode;
             var target = _tree.GetNodeAt(_tree.PointToClient(new Point(e.X, e.Y)));
-            var ok = source != null && target != null && DropPlan(source, target) != null;
-            e.Effect = ok ? DragDropEffects.Move : DragDropEffects.None;
+            bool ok;
+            if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
+            {
+                // Programs and shortcuts from Explorer or the desktop: onto a group, a phase or a step.
+                ok = FileDropTarget(target) != null;
+                e.Effect = ok ? DragDropEffects.Copy : DragDropEffects.None;
+            }
+            else
+            {
+                var source = e.Data?.GetData(typeof(TreeNode)) as TreeNode;
+                ok = source != null && target != null && DropPlan(source, target) != null;
+                e.Effect = ok ? DragDropEffects.Move : DragDropEffects.None;
+            }
             HighlightDropTarget(ok ? target : null);
             if (target is { IsExpanded: false, Nodes.Count: > 0 } && target.Tag is NodeInfo { Kind: NodeKind.Group or NodeKind.Phase or NodeKind.Profile })
                 target.Expand();
@@ -1136,6 +1148,13 @@ internal sealed class ConfigForm : Form
         _tree.DragDrop += (_, e) =>
         {
             HighlightDropTarget(null);
+            if (e.Data?.GetData(DataFormats.FileDrop) is string[] files)
+            {
+                var at = _tree.GetNodeAt(_tree.PointToClient(new Point(e.X, e.Y)));
+                // Let Explorer finish its side of the drag before any message box appears.
+                BeginInvoke(new Action(() => AddFiles(at, files)));
+                return;
+            }
             var source = e.Data?.GetData(typeof(TreeNode)) as TreeNode;
             var target = _tree.GetNodeAt(_tree.PointToClient(new Point(e.X, e.Y)));
             if (source is null || target is null || DropPlan(source, target) is not { } plan) return;
@@ -1144,6 +1163,49 @@ internal sealed class ConfigForm : Form
     }
 
     private sealed record DropMove(JPath From, JPath Array, int Index, Action<JsoncDocument>? Prepare);
+
+    /// <summary>Where dropped files go: the end of a group or phase, or just before a step. Null if nowhere.</summary>
+    private (JPath Array, int Index, Action<JsoncDocument>? Prepare)? FileDropTarget(TreeNode? node)
+    {
+        if (node?.Tag is not NodeInfo t) return null;
+        switch (t.Kind)
+        {
+            case NodeKind.Action when t.Path.Last is int i:
+                return (t.Path.Parent, i, null);
+            case NodeKind.Group:
+                return (t.Path, (_doc.Find(t.Path) as JArray)?.Items.Count ?? 0, null);
+            case NodeKind.Phase:
+                return (t.Path, (_doc.Find(t.Path) as JArray)?.Items.Count ?? 0,
+                    (JsoncDocument d) => d.Ensure(t.Path.Parent, (string)t.Path.Last, array: true));
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>Add a start step for each dropped program or shortcut.</summary>
+    private void AddFiles(TreeNode? node, string[] files)
+    {
+        CommitPending();
+        if (FileDropTarget(node) is not { } spot) return;
+        var (array, index, prepare) = spot;
+        var steps = new List<AppSteps.Step>();
+        var problems = new List<string>();
+        foreach (var f in files)
+        {
+            if (AppSteps.FromFile(f, out var problem) is { } step) steps.Add(step);
+            else if (problem != null) problems.Add(problem);
+        }
+        if (steps.Count > 0)
+            ApplyEdit(d =>
+            {
+                prepare?.Invoke(d);
+                for (var k = 0; k < steps.Count; k++) d.InsertItem(array, index + k, steps[k].Json, steps[k].Comment);
+            }, structural: true, selectKey: ActionKey(array.Append(index)));
+        if (problems.Count > 0)
+            MessageBox.Show(this, (steps.Count > 0 ? $"Added {steps.Count}. " : "") + "Couldn't add:\n\n" +
+                                  string.Join("\n", problems.Select(p => $"  • {p}")),
+                "RampStart config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
 
     /// <summary>Where dropping source on target would put it, or null if it can't go there.</summary>
     private DropMove? DropPlan(TreeNode source, TreeNode target)

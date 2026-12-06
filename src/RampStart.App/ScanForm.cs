@@ -8,11 +8,14 @@ namespace RampStart.App;
 
 /// <summary>
 /// "What's running and what does it cost?" — apps in the user's session by VRAM / RAM / CPU, with a
-/// one-click way to add them to the performanceCleanup group (stop before the flight, restore after).
+/// one-click way to add them to any group or phase: as a stop step (clean-up: closed before the flight,
+/// restored after) or a start step (companion app).
 /// </summary>
 internal sealed class ScanForm : Form
 {
-    private const string TargetGroup = "performanceCleanup";
+    private const string CleanupGroup = "performanceCleanup";
+    private const string CompanionGroup = "companions";
+    private const int StopMode = 0, StartMode = 1;
 
     private readonly Func<RampConfig?> _getConfig;
     private readonly string _configPath;
@@ -25,8 +28,12 @@ internal sealed class ScanForm : Form
     };
     private readonly Label _status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
     private readonly Button _refresh = new() { Text = "Refresh", AutoSize = true };
-    private readonly Button _add = new() { Text = $"Add to {TargetGroup}", AutoSize = true, Enabled = false };
-    private readonly Button _remove = new() { Text = $"Remove from {TargetGroup}", AutoSize = true, Enabled = false };
+    private readonly Button _add = new() { Text = "Add", AutoSize = true, Enabled = false };
+    private readonly Button _remove = new() { Text = "Remove", AutoSize = true, Enabled = false };
+    private readonly ComboBox _target = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
+    private readonly ComboBox _mode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+    private AppSteps.Target? Target => _target.SelectedItem as AppSteps.Target;
+    private bool Starting => _mode.SelectedIndex == StartMode;
     private readonly Button _close = new() { Text = "Done", AutoSize = true };
 
     private List<ScanEntry> _entries = new();
@@ -114,10 +121,30 @@ internal sealed class ScanForm : Form
         {
             Dock = DockStyle.Top, AutoSize = false, Height = 36, Padding = new Padding(8, 6, 8, 0),
             Text = "Apps running in your session (Windows components hidden); figures include each app's helpers, shown with ▸. " +
-                   "Tick apps to close before each flight (they come back afterwards), or tick \"✓ cleanup\" rows to stop managing them.",
+                   "Tick apps, choose where they go and whether to stop or start them, then Add. Tick \"✓ in this group\" rows to Remove them.",
         };
 
+        // Where ticked apps go, and as what.
+        _mode.Items.AddRange(new object[] { "Stop before the flight (clean-up; restored after)", "Start before the flight (companion app)" });
+        _mode.SelectedIndex = StopMode;
+        var targetRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 0, 6, 4), WrapContents = false };
+        targetRow.Controls.AddRange(new Control[]
+        {
+            new Label { Text = "Add ticked apps to", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, _target,
+            new Label { Text = "to", AutoSize = true, Margin = new Padding(8, 7, 3, 3) }, _mode,
+        });
+        _mode.SelectionChangeCommitted += (_, _) =>
+        {
+            // Follow the usual home for each kind, unless the user picked something else.
+            var usual = Starting ? CompanionGroup : CleanupGroup;
+            var other = Starting ? CleanupGroup : CompanionGroup;
+            if (Target?.GroupName == other) SelectTarget(usual);
+            OnTargetChanged();
+        };
+        _target.SelectionChangeCommitted += (_, _) => OnTargetChanged();
+
         Controls.Add(_list);
+        Controls.Add(targetRow);
         Controls.Add(hint);
         Controls.Add(bottom);
 
@@ -132,6 +159,7 @@ internal sealed class ScanForm : Form
         try
         {
             var cfg = _getConfig();
+            FillTargets(cfg);
             _entries = await Task.Run(() => ProcessScanner.ScanAsync(cfg));
             LoadRemovable();
             Populate();
@@ -161,7 +189,32 @@ internal sealed class ScanForm : Form
     }
 
     private bool CanTick(Row r) =>
-        !r.IsHelper && r.Entry.Closable && (!r.Entry.InConfig || _removable.Contains(r.Entry.Name));
+        !r.IsHelper && r.Entry.Closable &&
+        (Starting ? r.Entry.Path != null : !r.Entry.InConfig || _removable.Contains(r.Entry.Name));
+
+    private void FillTargets(RampConfig? cfg)
+    {
+        var current = Target?.Path;
+        _target.Items.Clear();
+        if (cfg is null) return;
+        foreach (var t in AppSteps.Targets(cfg)) _target.Items.Add(t);
+        var again = current is null ? null : _target.Items.Cast<AppSteps.Target>().FirstOrDefault(t => t.Path.Equals(current));
+        if (again != null) _target.SelectedItem = again;
+        else SelectTarget(Starting ? CompanionGroup : CleanupGroup);
+    }
+
+    private void SelectTarget(string group)
+    {
+        var t = _target.Items.Cast<AppSteps.Target>().FirstOrDefault(x => string.Equals(x.GroupName, group, StringComparison.OrdinalIgnoreCase))
+                ?? _target.Items.Cast<AppSteps.Target>().FirstOrDefault();
+        if (t != null) _target.SelectedItem = t;
+    }
+
+    private void OnTargetChanged()
+    {
+        LoadRemovable();
+        Populate();
+    }
 
     private void Populate()
     {
@@ -195,7 +248,7 @@ internal sealed class ScanForm : Form
                 e.TotalCpu is { } c ? $"{c:0.0}%" : "?",
                 e.TotalInstances.ToString(),
                 e.Elevated ? "yes" : "",
-                !e.InConfig ? "" : _removable.Contains(e.Name) ? "✓ cleanup" : "✓",
+                !e.InConfig ? "" : _removable.Contains(e.Name) ? "✓ in this group" : "✓",
             })
             {
                 Tag = row,
@@ -236,36 +289,38 @@ internal sealed class ScanForm : Form
     private void UpdateButtons()
     {
         var ticked = Ticked().ToList();
-        _add.Enabled = ticked.Any(e => !e.InConfig);
-        _remove.Enabled = ticked.Any(e => e.InConfig && _removable.Contains(e.Name));
+        _add.Enabled = Target != null && (Starting ? ticked.Count > 0 : ticked.Any(e => !e.InConfig));
+        _remove.Enabled = !Starting && ticked.Any(e => e.InConfig && _removable.Contains(e.Name));
     }
 
     private void LoadRemovable()
     {
-        try { _removable = ConfigEditor.RemovableStopProcesses(_configPath, TargetGroup); }
-        catch (Exception ex) { Log.Warn($"Scan: couldn't read {TargetGroup} rules: {ex.Message}"); _removable.Clear(); }
+        // Remove works on one-line stop rules in a group (not in a profile phase, where names repeat).
+        if (Target?.GroupName is not { } group) { _removable = new(StringComparer.OrdinalIgnoreCase); return; }
+        try { _removable = ConfigEditor.RemovableStopProcesses(_configPath, group); }
+        catch (Exception ex) { Log.Warn($"Scan: couldn't read {group} rules: {ex.Message}"); _removable = new(StringComparer.OrdinalIgnoreCase); }
     }
 
     private void RemoveTicked()
     {
         var picked = Ticked().Where(e => e.InConfig && _removable.Contains(e.Name)).ToList();
-        if (picked.Count == 0) return;
+        if (picked.Count == 0 || Target?.GroupName is not { } targetGroup) return;
         var list = string.Join("\n", picked.Select(e => $"  • {NameAndProcess(e)}"));
         if (MessageBox.Show(this,
-                $"Stop managing these? Their rules are removed from \"{TargetGroup}\", so they'll keep running during flights.\n\n{list}\n\n" +
+                $"Stop managing these? Their rules are removed from \"{targetGroup}\", so they'll keep running during flights.\n\n{list}\n\n" +
                 "Your config is backed up first.",
                 "RampStart", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
             return;
         try
         {
-            var n = ConfigEditor.RemoveStopEntries(_configPath, TargetGroup, picked.Select(e => e.Name).ToList());
+            var n = ConfigEditor.RemoveStopEntries(_configPath, targetGroup, picked.Select(e => e.Name).ToList());
             _onConfigChanged();
             var cfg = _getConfig();
             var stillManaged = cfg is null ? new HashSet<string>() : ProcessScanner.ReferencedProcessNames(cfg);
             _entries = _entries.Select(e => picked.Any(p => p.Name == e.Name) ? e with { InConfig = stillManaged.Contains(e.Name) } : e).ToList();
             LoadRemovable();
             Populate();
-            _status.Text = $"Removed {n} rule(s) from {TargetGroup}. Config reloaded.";
+            _status.Text = $"Removed {n} rule(s) from {targetGroup}. Config reloaded.";
         }
         catch (Exception ex)
         {
@@ -276,6 +331,9 @@ internal sealed class ScanForm : Form
 
     private void AddTicked()
     {
+        if (Target is not { } target) return;
+        if (Starting) { AddStartSteps(target); return; }
+
         var picked = Ticked().Where(e => !e.InConfig).ToList();
         if (picked.Count == 0) return;
 
@@ -293,25 +351,94 @@ internal sealed class ScanForm : Form
 
         var list = string.Join("\n", normal.Select(e => $"  • {NameAndProcess(e)}"));
         if (MessageBox.Show(this,
-                $"Add these to \"{TargetGroup}\"? They'll be closed before each flight and restarted afterwards.\n\n{list}\n\n" +
+                $"Add these to {target.Label}? They'll be closed before each flight and restarted afterwards.\n\n{list}\n\n" +
                 "Your config is backed up first.",
                 "RampStart", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
             return;
 
+        if (Add(target, normal.Select(AppSteps.Stop).ToList()))
+            _entries = _entries.Select(e => normal.Any(n => n.Name == e.Name) ? e with { InConfig = true } : e).ToList();
+        LoadRemovable();
+        Populate();
+    }
+
+    /// <summary>Start steps for the ticked apps, filled in from the running processes.</summary>
+    private void AddStartSteps(AppSteps.Target target)
+    {
+        var picked = Ticked().ToList();
+        if (picked.Count == 0) return;
+        var steps = new List<AppSteps.Step>();
+        var problems = new List<string>();
+        var already = StartedIn(target);
+        foreach (var e in picked)
+        {
+            if (already.Contains(e.Name)) { problems.Add($"{e.DisplayName}: already started in {target.Label}"); continue; }
+            if (AppSteps.Start(e, out var problem) is { } step) steps.Add(step);
+            else if (problem != null) problems.Add(problem);
+        }
+        var notes = problems.Count == 0 ? "" : "\n\nSkipped:\n" + string.Join("\n", problems.Select(p => $"  • {p}"));
+        if (steps.Count == 0)
+        {
+            MessageBox.Show(this, $"Nothing to add.{notes}", "RampStart", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var admin = steps.Any(s => s.Comment != null)
+            ? "\n\nApps that run as administrator are added switched off: set them up to start through a scheduled task, then enable them."
+            : "";
+        var list = string.Join("\n", steps.Select(s => $"  • {s.Name}{(s.Comment != null ? " (off – runs as administrator)" : "")}"));
+        if (MessageBox.Show(this,
+                $"Add start steps for these to {target.Label}?\n\n{list}{admin}{notes}\n\nYour config is backed up first. " +
+                "Fine-tune them (window, close after flight…) in Edit config.",
+                "RampStart", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            return;
+        if (Add(target, steps))
+            _entries = _entries.Select(e => steps.Any(s => s.Name == e.DisplayName) ? e with { InConfig = true } : e).ToList();
+        Populate();
+    }
+
+    /// <summary>Process names already started by a launch step in the target.</summary>
+    private HashSet<string> StartedIn(AppSteps.Target target)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cfg = _getConfig();
+        if (cfg is null) return set;
+        List<Core.Actions.ActionBase>? list = null;
+        var seg = target.Path.Segments;
+        if (target.GroupName is { } g) cfg.Groups.TryGetValue(g, out list);
+        else if (seg.Count == 3 && seg[1] is int i && i < cfg.Profiles.Count)
+            list = (string)seg[2] switch
+            {
+                "preFlight" => cfg.Profiles[i].PreFlight,
+                "inFlight" => cfg.Profiles[i].InFlight,
+                _ => cfg.Profiles[i].PostFlight,
+            };
+        foreach (var a in (IEnumerable<Core.Actions.ActionBase>?)list ?? Array.Empty<Core.Actions.ActionBase>())
+            if (a is Core.Actions.LaunchAction l)
+            {
+                if (!string.IsNullOrWhiteSpace(l.ProcessName)) set.Add(l.ProcessName);
+                if (!string.IsNullOrWhiteSpace(l.Path)) set.Add(Path.GetFileNameWithoutExtension(Core.Engine.ActionContext.Unquote(l.Path)));
+            }
+        return set;
+    }
+
+    private bool Add(AppSteps.Target target, IReadOnlyList<AppSteps.Step> steps)
+    {
         try
         {
-            ConfigEditor.AddStopEntries(_configPath, TargetGroup,
-                normal.Select(e => new ConfigEditor.StopEntry(e.Name, e.DisplayName == e.Name ? null : e.DisplayName)).ToList());
+            var stamp = $"added from Scan, {DateTime.Now:yyyy-MM-dd}";
+            // One call per distinct comment, so each step keeps its own note.
+            foreach (var group in steps.GroupBy(s => s.Comment))
+                ConfigEditor.AddSteps(_configPath, target.Path, group.Select(s => s.Json).ToList(),
+                    group.Key is null ? stamp : $"{stamp}: {group.Key}");
             _onConfigChanged();
-            _entries = _entries.Select(e => normal.Any(n => n.Name == e.Name) ? e with { InConfig = true } : e).ToList();
-            LoadRemovable();
-            Populate();
-            _status.Text = $"Added {normal.Count} app(s) to {TargetGroup}. Config reloaded.";
+            _status.Text = $"Added {steps.Count} step(s) to {target.Label}. Config reloaded.";
+            return true;
         }
         catch (Exception ex)
         {
-            Log.Error("Adding stop rules failed", ex);
+            Log.Error("Adding steps from Scan failed", ex);
             MessageBox.Show(this, ex.Message, "RampStart – couldn't update config", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
         }
     }
 
