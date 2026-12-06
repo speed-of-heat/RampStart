@@ -154,6 +154,10 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
   - ~~show problems next to the field they belong to~~ (done: red field labels, click the status line to jump there)
   - new steps start with their required fields filled from a picker (e.g. a running app for "stop")
   - a test button per step, where it's safe to run on its own
+  - Scan: add a running app to any group or phase, as a "start" step (companion) as well as a "stop" step
+    (clean-up), with the path, process name and window settings filled in from the running process
+  - drag an .exe or a shortcut (.lnk, including Start-menu and Store-app shortcuts) from Explorer or the
+    desktop onto a group or phase in the editor to add a "start" step for it
 - [ ] Hardware-neutral profiles, for sharing RampStart beyond one setup
   - Flat: head tracking is optional and varies (Tobii, OpenTrack, TrackIR, none); today's Flat profile assumes Tobii
   - VR: the headset software varies (Varjo Base, SteamVR, Meta/Oculus, Pimax Play, Virtual Desktop…); today's VR profile assumes Varjo
