@@ -64,11 +64,12 @@ Every action takes these keys:
 `window`: `normal` | `minimized` | `hidden`,
 `skipIfRunning` (true), `restartIfRunning`, `restartIfAudioChanged` (restart only if it's been running since before this session switched a default sound device – e.g. VoiceAttack), `waitForStartSeconds`, `waitAfterSeconds`,
 `closeOnExit`: `never` | `ifStarted` | `always`,
-`closeMethod`: `graceful` | `kill` | `scheduledTask` (+`closeTaskName`), `closeTimeoutSeconds` (10), `forceClose`.
+`closeMethod`: `graceful` | `kill` | `scheduledTask` (+`closeTaskName`) | `sessionEnd` (see `stop`), `closeTimeoutSeconds` (10), `forceClose`.
 
 ### `stop` – stop a program, optionally restoring it later
 `process` or `processes: []`,
-`method`: `graceful` (WM_CLOSE to its windows) | `kill` | `scheduledTask` (+`taskName`),
+`method`: `graceful` (WM_CLOSE to its windows) | `kill` | `scheduledTask` (+`taskName`) | `sessionEnd`,
+`sessionEnd` asks the program to close the way Windows does at sign-out or before an update (through the Restart Manager), so it saves its whole state through its own shutdown. For Chromium browsers (Edge, Chrome) that keeps every window and tab, where `graceful` closes windows one at a time and only the last one is remembered. Pair it with `"restoreArguments": "--restore-last-session"` so they all come back. As at sign-out, pages don't get to ask "leave this page?".
 `timeoutSeconds` (10), `force` (kill if graceful times out; default false),
 `waitForIdleSeconds` (0, up to 600): first wait up to this long for the program to stop writing (under 64 KB/s for 3 s), for example a sync engine finishing an upload. If it's still busy at the end it's left running and the log says so,
 `restore`, `restorePath`, `restoreArguments`, `restoreTaskName`,

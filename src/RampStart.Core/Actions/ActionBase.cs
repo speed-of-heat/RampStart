@@ -5,7 +5,12 @@ using RampStart.Core.Engine;
 
 namespace RampStart.Core.Actions;
 
-public enum CloseMethod { Graceful, Kill, ScheduledTask }
+/// <summary>
+/// graceful: ask each window to close. kill: end it at once. scheduledTask: run a task (admin apps).
+/// sessionEnd: ask it to close as Windows does at sign-out, so it saves its whole state (e.g. every
+/// browser window and tab) through its own shutdown.
+/// </summary>
+public enum CloseMethod { Graceful, Kill, ScheduledTask, SessionEnd }
 public enum CloseOnExit { Never, IfStarted, Always }
 public enum LaunchVia { Direct, ScheduledTask, Shell }
 public enum StartWindow { Normal, Minimized, Hidden }
@@ -56,6 +61,25 @@ public abstract class ActionBase
             case CloseMethod.Kill:
                 await Win32.ProcessHelper.KillAsync(processName, timeout, ct);
                 break;
+            case CloseMethod.SessionEnd:
+            {
+                var asked = await Task.Run(() => Win32.RestartManager.RequestSessionEndClose(processName), ct);
+                if (asked == 0)
+                {
+                    // No windows to ask (e.g. running in the background only): fall back to a normal close.
+                    Log.Debug($"    {processName}: no windows for a session-end close; closing normally");
+                    await Win32.ProcessHelper.CloseAsync(processName, timeout, force, ct);
+                    break;
+                }
+                if (await Win32.ProcessHelper.WaitForExitAsync(processName, timeout, ct)) break;
+                if (force)
+                {
+                    Log.Warn($"{processName} still running {timeout.TotalSeconds:0}s after the session-end request; killing it.");
+                    await Win32.ProcessHelper.KillAsync(processName, TimeSpan.FromSeconds(5), ct);
+                }
+                else Log.Warn($"{processName} still running {timeout.TotalSeconds:0}s after the session-end request; leaving it running.");
+                break;
+            }
             default:
                 await Win32.ProcessHelper.CloseAsync(processName, timeout, force, ct);
                 break;

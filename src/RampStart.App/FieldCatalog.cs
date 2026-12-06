@@ -35,7 +35,8 @@ internal static class FieldCatalog
         ["launch.waitForStartSeconds"] = new("Wait for start (seconds)", "Wait up to this long for its process to appear."),
         ["launch.waitAfterSeconds"] = new("Wait after (seconds)", "Fixed pause after starting, for apps that need time to settle."),
         ["launch.closeOnExit"] = new("Close after flight", "never, ifStarted (only if RampStart started it) or always."),
-        ["launch.closeMethod"] = new("Close method", "graceful (ask its windows to close), kill, or scheduledTask (run \"Close task\")."),
+        ["launch.closeMethod"] = new("Close method", "graceful (ask its windows to close), kill, scheduledTask (run \"Close task\"), " +
+                                                "or sessionEnd (close it as Windows does at sign-out, so it saves its state)."),
         ["launch.closeTaskName"] = new("Close task", "Task to run when the close method is scheduledTask."),
         ["launch.closeTimeoutSeconds"] = new("Close timeout (seconds)", "How long to wait for it to close."),
         ["launch.forceClose"] = new("Force close", "Kill it if a graceful close times out."),
@@ -43,7 +44,9 @@ internal static class FieldCatalog
         // ---- stop
         ["stop.process"] = new("Process", "Process name to stop, e.g. msedge (no .exe needed).", Key: true),
         ["stop.processes"] = new("Processes", "Several process names at once, as a JSON list: [\"a\", \"b\"]."),
-        ["stop.method"] = new("Method", "graceful (ask its windows to close), kill, or scheduledTask (for apps running as admin)."),
+        ["stop.method"] = new("Method", "graceful (ask its windows to close), kill, scheduledTask (for apps running as admin), or " +
+                                         "sessionEnd: close it the way Windows does at sign-out, so it saves its whole state – " +
+                                         "for browsers, every window and tab (pair with Restore arguments --restore-last-session)."),
         ["stop.taskName"] = new("Scheduled task", "Task to run when the method is scheduledTask."),
         ["stop.timeoutSeconds"] = new("Timeout (seconds)", "How long to wait for it to close."),
         ["stop.force"] = new("Force", "Kill it if a graceful close times out. Off by default: it may be holding unsaved work."),
