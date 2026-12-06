@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using RampStart.Core;
 using RampStart.Core.Actions;
 using RampStart.Core.Config;
+using RampStart.Core.Engine;
 using RampStart.Core.Win32;
 
 namespace RampStart.App;
@@ -451,6 +452,12 @@ internal sealed class ConfigForm : Form
         if (!_helpWindow.Visible) _helpWindow.Show(this);
     }
 
+    /// <summary>Keys holding a single file or folder path.</summary>
+    private static readonly HashSet<string> PathKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "path", "workingDirectory", "restorePath", "presetFile", "installPath", "savedGames", "executable", "command", "undoCommand",
+    };
+
     private const string Blank = "\r\n\r\n";
 
     private void AddNote(string text)
@@ -643,7 +650,14 @@ internal sealed class ConfigForm : Form
             if (text == original) return;
             string? json;
             if (text.Trim().Length == 0) json = null;
-            else if (u == typeof(string)) json = JsoncDocument.Quote(box.Text);
+            else if (u == typeof(string))
+            {
+                // "Copy as path" in Explorer adds quotes; they aren't part of a path.
+                var value = PathKeys.Contains(key) ? ActionContext.Unquote(box.Text) : box.Text;
+                if (value != box.Text) box.Text = value;
+                json = JsoncDocument.Quote(value);
+                text = value;
+            }
             else if (IsNumber(u))
             {
                 if (!double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ||

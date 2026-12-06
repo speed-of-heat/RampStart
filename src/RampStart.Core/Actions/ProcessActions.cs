@@ -67,7 +67,7 @@ public sealed class LaunchAction : ActionBase
     private string? ResolvedProcessName =>
         !string.IsNullOrWhiteSpace(ProcessName) ? ProcessName
         : Via == LaunchVia.Direct && !string.IsNullOrWhiteSpace(Path)
-            ? System.IO.Path.GetFileNameWithoutExtension(Environment.ExpandEnvironmentVariables(Path))
+            ? System.IO.Path.GetFileNameWithoutExtension(ActionContext.Unquote(Environment.ExpandEnvironmentVariables(Path)))
             : null;
 
     public override async Task ExecuteAsync(ActionContext ctx)
@@ -100,14 +100,14 @@ public sealed class LaunchAction : ActionBase
                 await ProcessHelper.RunScheduledTaskAsync(TaskName!, ctx.Token);
                 break;
             case LaunchVia.Shell:
-                var target = ctx.Expand(Path);
+                var target = ctx.ExpandPath(Path);
                 if (target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
                     Process.Start(new ProcessStartInfo(SystemPrograms.Explorer, target) { UseShellExecute = true })?.Dispose();
                 else
                     Process.Start(new ProcessStartInfo(target, ctx.Expand(Arguments)) { UseShellExecute = true })?.Dispose();
                 break;
             default:
-                var exe = ctx.Expand(Path);
+                var exe = ctx.ExpandPath(Path);
                 if (!File.Exists(exe)) throw new FileNotFoundException($"Not found: {exe}");
                 var style = Window switch
                 {
@@ -115,7 +115,7 @@ public sealed class LaunchAction : ActionBase
                     StartWindow.Hidden => ProcessWindowStyle.Hidden,
                     _ => ProcessWindowStyle.Normal,
                 };
-                ProcessHelper.Start(exe, ctx.Expand(Arguments), ctx.Expand(WorkingDirectory), style)?.Dispose();
+                ProcessHelper.Start(exe, ctx.Expand(Arguments), ctx.ExpandPath(WorkingDirectory), style)?.Dispose();
                 break;
         }
 
@@ -300,7 +300,7 @@ public sealed class RunAction : ActionBase
     {
         var cmd = ctx.Expand(Command);
         var args = ctx.Expand(Arguments);
-        var wd = ctx.Expand(WorkingDirectory);
+        var wd = ctx.ExpandPath(WorkingDirectory);
 
         // Queue the undo before running, so a crash part-way through still restores it.
         if (UndoCommand != null || UndoArguments != null)

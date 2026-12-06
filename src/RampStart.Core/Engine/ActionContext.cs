@@ -22,6 +22,19 @@ public sealed class ActionContext(RampConfig config, Profile profile, SessionJou
     public string SavedGamesPath => Environment.ExpandEnvironmentVariables(Config.Dcs.SavedGames);
 
     /// <summary>Expands {dcsInstall}, {savedGames} and %ENVIRONMENT% variables.</summary>
+    /// <summary>
+    /// Expand a file or folder path, dropping quotes around the whole of it ("Copy as path" in Explorer
+    /// adds them; they're not part of the path).
+    /// </summary>
+    public string ExpandPath(string? value) => Unquote(Expand(value));
+
+    /// <summary>"C:\Program Files\x.exe" (with the quotes) → C:\Program Files\x.exe</summary>
+    public static string Unquote(string? value)
+    {
+        var s = (value ?? "").Trim();
+        return s.Length >= 2 && s[0] == '"' && s[^1] == '"' && s.IndexOf('"', 1) == s.Length - 1 ? s[1..^1] : s;
+    }
+
     public string Expand(string? value)
     {
         if (string.IsNullOrEmpty(value)) return "";
