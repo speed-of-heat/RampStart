@@ -27,7 +27,8 @@ public static class ServiceTasks
 
     public enum Op { Stop, Start, Disable, Reset }
 
-    private static readonly Regex ValidName = new(@"^[A-Za-z0-9_.\-]{1,80}$", RegexOptions.CultureInvariant);
+    // Letters, digits, _ . - and spaces inside the name (some services have them, e.g. "Tobii Service").
+    private static readonly Regex ValidName = new(@"^[A-Za-z0-9_.\-](?:[A-Za-z0-9_. \-]{0,78}[A-Za-z0-9_.\-])?$", RegexOptions.CultureInvariant);
 
     public static bool IsValidName(string? name) => name != null && ValidName.IsMatch(name);
 

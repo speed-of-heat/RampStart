@@ -633,7 +633,7 @@ internal sealed class ConfigForm : Form
             try
             {
                 using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                    Environment.ProcessPath!, $"{(create ? "--setup-service-tasks" : "--remove-service-tasks")} {name}")
+                    Environment.ProcessPath!, $"{(create ? "--setup-service-tasks" : "--remove-service-tasks")} \"{name}\"")
                 {
                     UseShellExecute = true,
                     Verb = "runas", // the UAC prompt

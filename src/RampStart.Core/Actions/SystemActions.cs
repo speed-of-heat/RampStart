@@ -77,7 +77,7 @@ public sealed class ServiceAction : ActionBase
     public override IEnumerable<string> Validate(RampConfig cfg)
     {
         if (string.IsNullOrWhiteSpace(ServiceName)) yield return "needs \"serviceName\"";
-        else if (!ServiceTasks.IsValidName(ServiceName)) yield return "serviceName must be the service's short name (letters, digits, . _ -)";
+        else if (!ServiceTasks.IsValidName(ServiceName)) yield return "serviceName must be the service's short name (letters, digits, spaces, . _ -)";
         if (Disable && State == ServiceState.Running) yield return "disable only applies when stopping a service";
     }
 }
