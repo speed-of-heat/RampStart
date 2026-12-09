@@ -3,6 +3,19 @@ namespace RampStart.App;
 /// <summary>Display label, tooltip help and "always show" flag for one config key.</summary>
 internal sealed record FieldMeta(string Label, string Help, bool Key = false);
 
+/// <summary>How one value of a radio-button setting is shown: its label, and an optional grey hint after it.</summary>
+internal sealed record OptionText(string Label, string? Hint = null);
+
+/// <summary>One option of a <see cref="Choice"/>: what it writes to each key (null removes the key, i.e. its default).</summary>
+internal sealed record ChoiceOption(string Label, string? Hint, bool IsDefault, IReadOnlyDictionary<string, string?> Writes);
+
+/// <summary>
+/// Several keys shown as one radio-button choice, e.g. three "if it's running" checkboxes that are really one decision.
+/// <see cref="Current"/> works out which option the values in effect amount to (it's given a key → value-in-effect lookup).
+/// </summary>
+internal sealed record Choice(string Label, string Help, IReadOnlyList<string> Keys, IReadOnlyList<ChoiceOption> Options,
+                              Func<Func<string, string?>, int> Current, bool Key = false);
+
 /// <summary>
 /// Labels and help for the config editor. Looked up as "type.key" (e.g. "stop.process"), then "key".
 /// Keys not listed still appear, with a label made from the key name.
@@ -21,41 +34,41 @@ internal static class FieldCatalog
         ["continueOnError"] = new("Continue on error", "If false, a failure ends the phase. In pre-flight that ends the session (teardown still runs)."),
 
         // ---- launch
-        ["launch.path"] = new("Program", "The program to start. With \"Start via\" = shell, a shell target such as shell:appsFolder\\App!Id.", Key: true),
+        ["launch.path"] = new("Program", "The program to start, or for a Store app a shell target such as shell:appsFolder\\App!Id " +
+                                           "(with Start it set to Shell or Store app target).", Key: true),
         ["launch.arguments"] = new("Arguments", "Command-line arguments."),
         ["launch.workingDirectory"] = new("Working folder", "Folder to start it in. Defaults to the program's own folder."),
         ["launch.processName"] = new("Process name", "Used to tell whether it's already running and to close it later. Defaults to the exe name."),
-        ["launch.via"] = new("Start via", "direct: start the exe. scheduledTask: run a Task Scheduler task (for apps that need admin). shell: a shell: target."),
-        ["launch.taskName"] = new("Scheduled task", "Task to run when \"Start via\" is scheduledTask."),
-        ["launch.window"] = new("Window", "How it starts: normal, minimized or hidden."),
+        ["launch.via"] = new("Start it", "How RampStart starts it. A scheduled task is for apps that must run as administrator: " +
+                                         "the admin tasks button below sets one up."),
+        ["launch.taskName"] = new("Scheduled task", "Task to run to start it.", Key: true),
+        ["launch.window"] = new("Window", "How its window starts."),
         ["launch.skipIfRunning"] = new("Skip if running", "Don't start a second copy if it's already running."),
         ["launch.restartIfRunning"] = new("Restart if running", "Close and start it again if it's already running (e.g. VoiceAttack once DCS is up)."),
         ["launch.restartIfAudioChanged"] = new("Restart if sound changed", "Restart it only if it has been running since before this session switched a default sound device " +
                                                                     "(VoiceAttack picks its microphone and speakers when it starts)."),
         ["launch.waitForStartSeconds"] = new("Wait for start (seconds)", "Wait up to this long for its process to appear."),
         ["launch.waitAfterSeconds"] = new("Wait after (seconds)", "Fixed pause after starting, for apps that need time to settle."),
-        ["launch.closeOnExit"] = new("Close after flight", "never, ifStarted (only if RampStart started it) or always."),
-        ["launch.closeMethod"] = new("Close method", "graceful (ask its windows to close), kill, scheduledTask (run \"Close task\"), " +
-                                                "or sessionEnd (close it as Windows does at sign-out, so it saves its state)."),
-        ["launch.closeTaskName"] = new("Close task", "Task to run when the close method is scheduledTask."),
+        ["launch.closeOnExit"] = new("After the flight", "Whether to close it when the flight ends.", Key: true),
+        ["launch.closeMethod"] = new("How to close it", "Used after the flight, and to restart it.", Key: true),
+        ["launch.closeTaskName"] = new("Close task", "Task to run to close it.", Key: true),
         ["launch.closeTimeoutSeconds"] = new("Close timeout (seconds)", "How long to wait for it to close."),
         ["launch.forceClose"] = new("Force close", "Kill it if a graceful close times out."),
 
         // ---- stop
         ["stop.process"] = new("Process", "Process name to stop, e.g. msedge (no .exe needed).", Key: true),
         ["stop.processes"] = new("Processes", "Several process names at once, as a JSON list: [\"a\", \"b\"]."),
-        ["stop.method"] = new("Method", "graceful (ask its windows to close), kill, scheduledTask (for apps running as admin), or " +
-                                         "sessionEnd: close it the way Windows does at sign-out, so it saves its whole state – " +
-                                         "for browsers, every window and tab (pair with Restore arguments --restore-last-session)."),
-        ["stop.taskName"] = new("Scheduled task", "Task to run when the method is scheduledTask."),
+        ["stop.method"] = new("How to close it", "For browsers, \"As Windows does at sign-out\" keeps every window and tab: " +
+                                                  "pair it with Restore arguments --restore-last-session.", Key: true),
+        ["stop.taskName"] = new("Scheduled task", "Task to run to close it.", Key: true),
         ["stop.timeoutSeconds"] = new("Timeout (seconds)", "How long to wait for it to close."),
         ["stop.force"] = new("Force", "Kill it if a graceful close times out. Off by default: it may be holding unsaved work."),
         ["stop.waitForIdleSeconds"] = new("Wait for idle (seconds)", "First wait up to this long for it to stop writing to disk (e.g. a sync finishing). If still busy, it's left running."),
-        ["stop.restore"] = new("Restore after flight", "Start it again after the flight, with the path and command line captured before stopping it."),
+        ["stop.restore"] = new("Restore after flight", "Start it again after the flight, with the path and command line captured before stopping it.", Key: true),
         ["stop.restorePath"] = new("Restore program", "Program to start after the flight, if the captured one isn't right."),
         ["stop.restoreArguments"] = new("Restore arguments", "Arguments for the restore, if the captured ones aren't right."),
         ["stop.restoreTaskName"] = new("Restore task", "Restore by running this scheduled task instead."),
-        ["stop.restoreWindow"] = new("Restore window", "minimized (default), hidden (tray apps such as Command Palette) or normal."),
+        ["stop.restoreWindow"] = new("Restore window", "How it starts again after the flight. Hidden suits tray apps such as Command Palette."),
 
         // ---- run
         ["run.command"] = new("Command", "Program or script to run, e.g. nircmd.exe or powershell.", Key: true),
@@ -75,7 +88,7 @@ internal static class FieldCatalog
         // ---- service
         ["service.serviceName"] = new("Service", "The service's short name, e.g. WSearch for Windows Search or wuauserv for Windows Update " +
                                               "(services.msc › the service › \"Service name\").", Key: true),
-        ["service.state"] = new("State", "stopped or running.", Key: true),
+        ["service.state"] = new("Make it", "Stopped or running during the flight.", Key: true),
         ["service.disable"] = new("Disable during flight", "While it's stopped, also set it to Disabled so nothing can start it again " +
                                                        "(Windows Update gets started on demand by other parts of Windows). Put back afterwards.", Key: true),
         ["service.restore"] = new("Restore after flight", "Put the service back how it was afterwards."),
@@ -83,9 +96,9 @@ internal static class FieldCatalog
 
         // ---- window
         ["window.title"] = new("Window title", "Text to match against window titles.", Key: true),
-        ["window.match"] = new("Match", "contains, exact, startsWith or regex."),
+        ["window.match"] = new("Match", "How the title text is compared with window titles."),
         ["window.process"] = new("Process", "Only windows of this process.", Key: true),
-        ["window.operation"] = new("Do", "minimize, close, focus, restore or hide.", Key: true),
+        ["window.operation"] = new("Do", "What to do with the matching windows.", Key: true),
         ["window.waitSeconds"] = new("Wait (seconds)", "Keep looking for up to this long if no matching window exists yet."),
 
         // ---- wait
@@ -97,10 +110,10 @@ internal static class FieldCatalog
         // ---- optionsPreset
         ["optionsPreset.preset"] = new("Preset", "Folder name under Saved Games\\…\\Config\\Presets, e.g. preset-vr.", Key: true),
         ["optionsPreset.presetFile"] = new("Preset file", "Full path to the preset's Options.lua, if it isn't in that folder."),
-        ["optionsPreset.operation"] = new("Operation", "sync: newer wins (use in pre- and post-flight). apply: preset → live. save: live → preset.", Key: true),
+        ["optionsPreset.operation"] = new("Operation", "Sync in both pre- and post-flight keeps the preset and the live options in step.", Key: true),
 
         // ---- dcsUpdateCheck
-        ["dcsUpdateCheck.onUpdate"] = new("If an update is out", "ask: Fly anyway / Update DCS now / Cancel flight. notify: just a notification.", Key: true),
+        ["dcsUpdateCheck.onUpdate"] = new("If an update is out", "What happens when ED has released a newer DCS than yours.", Key: true),
         ["dcsUpdateCheck.url"] = new("Page", "Where the latest version is read from. Must be https."),
 
         // ---- audio
@@ -108,9 +121,9 @@ internal static class FieldCatalog
                                          "or hardware + name (\"Varjo Headset Speakers\"). * and ? wildcards. If nothing matches, the log lists your devices.", Key: true),
         ["audio.setDefault"] = new("Make default", "Make it the Windows default device for the roles below.", Key: true),
         ["audio.volume"] = new("Volume (%)", "0–100. Leave empty to keep the current volume.", Key: true),
-        ["audio.flow"] = new("Kind", "playback or microphone. Only needed if the name matches one of each."),
-        ["audio.roles"] = new("Roles", "Which defaults to change, as a JSON list: [\"console\", \"multimedia\", \"communications\"] (all three by default)."),
-        ["audio.mute"] = new("Mute", "true mutes, false unmutes; default leaves it alone."),
+        ["audio.flow"] = new("Kind", "Only needed if the name matches both a playback device and a microphone."),
+        ["audio.roles"] = new("Default for", "Which Windows defaults to change. Games and most apps use \"Default device\"."),
+        ["audio.mute"] = new("Mute", "Mute or unmute it, or leave it as it is."),
         ["audio.restore"] = new("Restore after flight", "Put the previous default devices and volume back afterwards (also after a crash, via Restore)."),
 
         // ---- group
@@ -140,6 +153,183 @@ internal static class FieldCatalog
         ["general.notifications"] = new("Notifications", "Tray balloons for phase changes. Warnings always show.", Key: true),
         ["general.progressWindow"] = new("Progress window", "Small window listing pre- and post-flight steps as they run.", Key: true),
     };
+
+    // ---- radio-button settings: how each value reads. Values are camelCase; "" is "not set" for optional ones.
+    // (Declared before Options: static fields initialise in order.)
+
+    private static readonly Dictionary<string, OptionText> CloseMethods = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["graceful"] = new("Ask it to close", "as if you closed its windows"),
+        ["kill"] = new("End it immediately", "unsaved work is lost"),
+        ["scheduledTask"] = new("Run a close task", "for apps running as administrator"),
+        ["sessionEnd"] = new("As Windows does at sign-out", "it saves its session, e.g. every browser window and tab"),
+    };
+
+    private static readonly Dictionary<string, OptionText> WindowStates = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["normal"] = new("Normal"),
+        ["minimized"] = new("Minimized"),
+        ["hidden"] = new("Hidden"),
+    };
+
+    private static readonly Dictionary<string, Dictionary<string, OptionText>> Options = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["launch.via"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["direct"] = new("Normally"),
+            ["scheduledTask"] = new("Through a scheduled task", "for apps that must run as administrator"),
+            ["shell"] = new("Shell or Store app target", "e.g. shell:appsFolder\\…"),
+        },
+        ["launch.window"] = WindowStates,
+        ["launch.closeOnExit"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["never"] = new("Leave it running"),
+            ["ifStarted"] = new("Close it, if RampStart started it"),
+            ["always"] = new("Always close it"),
+        },
+        ["launch.closeMethod"] = CloseMethods,
+        ["stop.method"] = CloseMethods,
+        ["stop.restoreWindow"] = WindowStates,
+        ["service.state"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["stopped"] = new("Stopped"),
+            ["running"] = new("Running"),
+        },
+        ["window.match"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["contains"] = new("Contains"),
+            ["exact"] = new("Is exactly"),
+            ["startsWith"] = new("Starts with"),
+            ["regex"] = new("Regular expression"),
+        },
+        ["window.operation"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["minimize"] = new("Minimize"),
+            ["close"] = new("Close"),
+            ["focus"] = new("Bring to front"),
+            ["restore"] = new("Restore"),
+            ["hide"] = new("Hide"),
+        },
+        ["optionsPreset.operation"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["sync"] = new("Sync", "the newer copy wins"),
+            ["apply"] = new("Apply", "preset → live options"),
+            ["save"] = new("Save", "live options → preset"),
+        },
+        ["dcsUpdateCheck.onUpdate"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ask"] = new("Ask me", "fly anyway, update DCS now, or cancel the flight"),
+            ["notify"] = new("Just tell me", "a notification, then fly"),
+        },
+        ["audio.flow"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [""] = new("Either", "whichever the name matches"),
+            ["playback"] = new("Playback"),
+            ["microphone"] = new("Microphone"),
+        },
+        ["audio.mute"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [""] = new("Leave it as it is"),
+            ["true"] = new("Mute"),
+            ["false"] = new("Unmute"),
+        },
+        ["audio.roles"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["console"] = new("Default device", "games, system sounds"),
+            ["multimedia"] = new("Multimedia", "music and video"),
+            ["communications"] = new("Communications", "calls and voice chat"),
+        },
+    };
+
+    /// <summary>How a value of a radio-button (or checkbox-list) setting reads, if the catalog says.</summary>
+    public static OptionText? OptionFor(string scope, string key, string value) =>
+        Options.TryGetValue($"{scope}.{key}", out var o) && o.TryGetValue(value, out var t) ? t : null;
+
+    // ---- settings shown as one choice
+
+    private static readonly Dictionary<string, Choice[]> Choices = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["launch"] = new[]
+        {
+            new Choice("If it's already running",
+                "What the step does if the program is already running. Restarting closes it the way \"How to close it\" says.",
+                new[] { "skipIfRunning", "restartIfRunning", "restartIfAudioChanged" },
+                new[]
+                {
+                    new ChoiceOption("Leave it", null, true, IfRunning(skip: null, restart: null, audio: null)),
+                    new ChoiceOption("Restart it", null, false, IfRunning(skip: null, restart: "true", audio: null)),
+                    new ChoiceOption("Restart it if the sound devices changed", "it picks its microphone and speakers when it starts",
+                                     false, IfRunning(skip: null, restart: null, audio: "true")),
+                    new ChoiceOption("Start another copy", null, false, IfRunning(skip: "false", restart: null, audio: null)),
+                },
+                // The same precedence as the launch step itself: restart wins, then restart-if-sound-changed.
+                v => Is(v("restartIfRunning"), "true") ? 1
+                   : Is(v("restartIfAudioChanged"), "true") ? 2
+                   : Is(v("skipIfRunning"), "false") ? 3
+                   : 0,
+                Key: true),
+        },
+    };
+
+    private static Dictionary<string, string?> IfRunning(string? skip, string? restart, string? audio) => new()
+    {
+        ["skipIfRunning"] = skip,
+        ["restartIfRunning"] = restart,
+        ["restartIfAudioChanged"] = audio,
+    };
+
+    public static IReadOnlyList<Choice> ChoicesFor(string scope) =>
+        Choices.TryGetValue(scope, out var c) ? c : Array.Empty<Choice>();
+
+    // ---- when a setting applies. Settings that don't apply to a step as it's set up are hidden.
+    // Each rule is given a lookup: key → the value in effect (set, or the default) as text.
+
+    private static bool Is(string? value, string expected) => string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A launch step closes its program after the flight, or to restart it.</summary>
+    private static bool LaunchCloses(Func<string, string?> v) =>
+        !Is(v("closeOnExit"), "never") || Is(v("restartIfRunning"), "true") || Is(v("restartIfAudioChanged"), "true");
+
+    /// <summary>The close methods that fall back to killing it when "force" is on.</summary>
+    private static bool CanForce(string? method) => Is(method, "graceful") || Is(method, "sessionEnd");
+
+    private static readonly Dictionary<string, Func<Func<string, string?>, bool>> Rules = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["launch.arguments"] = v => !Is(v("via"), "scheduledTask"),
+        ["launch.workingDirectory"] = v => Is(v("via"), "direct"),
+        ["launch.window"] = v => Is(v("via"), "direct"),
+        ["launch.taskName"] = v => Is(v("via"), "scheduledTask"),
+        ["launch.closeMethod"] = LaunchCloses,
+        ["launch.closeTimeoutSeconds"] = LaunchCloses,
+        ["launch.closeTaskName"] = v => LaunchCloses(v) && Is(v("closeMethod"), "scheduledTask"),
+        ["launch.forceClose"] = v => LaunchCloses(v) && CanForce(v("closeMethod")),
+        ["stop.taskName"] = v => Is(v("method"), "scheduledTask"),
+        ["stop.force"] = v => CanForce(v("method")),
+        ["stop.restorePath"] = v => Is(v("restore"), "true"),
+        ["stop.restoreArguments"] = v => Is(v("restore"), "true"),
+        ["stop.restoreTaskName"] = v => Is(v("restore"), "true"),
+        ["stop.restoreWindow"] = v => Is(v("restore"), "true"),
+        ["run.timeoutSeconds"] = v => Is(v("wait"), "true"),
+        ["run.expectedExitCode"] = v => Is(v("wait"), "true") && Is(v("hidden"), "true"),
+        ["service.disable"] = v => Is(v("state"), "stopped"),
+        ["audio.roles"] = v => Is(v("setDefault"), "true"),
+        ["wait.timeoutSeconds"] = v => !string.IsNullOrEmpty(v("untilProcess")) || !string.IsNullOrEmpty(v("untilWindow")),
+        ["profile.restoreAudio"] = v => !string.IsNullOrEmpty(v("playbackDevice")) || !string.IsNullOrEmpty(v("microphoneDevice")) ||
+                                        !string.IsNullOrEmpty(v("audioVolume")),
+    };
+
+    /// <summary>When a setting applies, or null if it always does.</summary>
+    public static Func<Func<string, string?>, bool>? AppliesWhen(string scope, string key) =>
+        Rules.TryGetValue($"{scope}.{key}", out var rule) ? rule : null;
+
+    /// <summary>The unit shown after a number field, if any.</summary>
+    public static string? UnitFor(string key) =>
+        key.EndsWith("Seconds", StringComparison.Ordinal) ? "seconds"
+        : key is "volume" or "audioVolume" ? "%"
+        : null;
+
+    /// <summary>A label without the unit in brackets, for fields that show the unit after the box.</summary>
+    public static string WithoutUnit(string label) => label.Replace(" (seconds)", "").Replace(" (%)", "");
 
     public static FieldMeta Get(string scope, string key) =>
         Fields.TryGetValue($"{scope}.{key}", out var m) ? m

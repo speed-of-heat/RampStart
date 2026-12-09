@@ -77,7 +77,7 @@ internal sealed class ConfigForm : Form
     /// <summary>Problems from the last validation, with locations where known.</summary>
     private IReadOnlyList<ConfigProblem> _problems = Array.Empty<ConfigProblem>();
     /// <summary>The fields on show: their labels and editors by key, and the object they edit.</summary>
-    private readonly Dictionary<string, (Label Label, Control Editor, string Tip)> _fieldRows = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FieldRow> _fieldRows = new(StringComparer.OrdinalIgnoreCase);
     private JPath? _fieldsPath;
     private readonly ContextMenuStrip _problemMenu = new();
 
@@ -829,31 +829,71 @@ internal sealed class ConfigForm : Form
             yield return (p, p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(p.Name));
     }
 
+    /// <summary>
+    /// A field on show: the keys it edits, its label (red when it has a problem), its editor and the control in it to
+    /// focus, its tooltip, the controls hidden when it doesn't apply, and when it applies (null: always).
+    /// </summary>
+    private sealed record FieldRow(string[] Keys, Control Label, Control Editor, Control Target, string Tip, Control[] Cells, Func<bool>? Applies);
+
+    /// <summary>An editor for one field: the control to place, the control in it to focus, and whether it takes the full width.</summary>
+    private sealed record EditorParts(Control Editor, Control Target, bool Stretch = true);
+
     /// <param name="scope">Catalog scope for labels and help: the step type, "profile", "dcs" or "general".</param>
     /// <param name="ensure">Creates the object if it's missing (e.g. no "general" yet) and returns its path.</param>
     private void AddFields(Type t, string scope, JPath objectPath, Func<JPath>? ensure)
     {
         object? defaults = null;
         try { defaults = Activator.CreateInstance(t); } catch { }
+        var props = ConfigProperties(t).ToList();
+        _fieldsPath = objectPath;
 
-        // The main fields: the type's key fields plus anything already set. The rest sit behind "More settings".
-        var main = new List<(PropertyInfo Prop, string Key, FieldMeta Meta)>();
-        var more = new List<(PropertyInfo Prop, string Key, FieldMeta Meta)>();
+        string? Effective(string key) => EffectiveValue(objectPath, props, defaults, key);
+        bool HasProblem(string key) => _problems.Any(p => p.Key != null && p.Path != null && p.Path.Equals(objectPath) &&
+                                                          string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase));
+
+        // The main fields: the type's key fields plus anything already set (or with a problem). The rest sit behind
+        // "More settings". Fields that don't apply to the item as it's set up (a close task for a program that's
+        // never closed…) are hidden, and appear as soon as they apply.
         var obj = _doc.Find(objectPath) as JObject;
-        foreach (var (prop, key) in ConfigProperties(t))
+        var choices = FieldCatalog.ChoicesFor(scope);
+        var shownChoices = new HashSet<Choice>();
+        var main = new List<Action>();
+        var more = new List<Action>();
+        var moreCount = 0;
+        foreach (var (prop, key) in props)
         {
+            if (choices.FirstOrDefault(c => c.Keys.Contains(key, StringComparer.OrdinalIgnoreCase)) is { } choice)
+            {
+                if (!shownChoices.Add(choice)) continue;
+                var choiceIsMain = choice.Key || choice.Keys.Any(k => obj?[k] != null || HasProblem(k));
+                Action addChoice = () => AddChoice(choice, objectPath, ensure, Effective);
+                if (choiceIsMain) main.Add(addChoice);
+                else
+                {
+                    more.Add(addChoice);
+                    moreCount++;
+                }
+                continue;
+            }
+
             var meta = FieldCatalog.Get(scope, key);
-            var hasProblem = _problems.Any(p => p.Key != null && p.Path != null && p.Path.Equals(objectPath) &&
-                                                string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase));
-            (meta.Key || hasProblem || obj?[key] != null ? main : more).Add((prop, key, meta));
+            var rule = FieldCatalog.AppliesWhen(scope, key);
+            Func<bool>? applies = rule is null ? null : () => rule(Effective) || HasProblem(key);
+            Action addField = () => AddField(scope, prop, key, meta, objectPath, ensure, defaults, applies);
+            if (meta.Key || HasProblem(key) || obj?[key] != null) main.Add(addField);
+            else
+            {
+                more.Add(addField);
+                if (applies?.Invoke() ?? true) moreCount++;
+            }
         }
 
-        foreach (var f in main) AddField(scope, f.Prop, f.Key, f.Meta, objectPath, ensure, defaults);
-        if (more.Count == 0) return;
+        foreach (var add in main) add();
+        if (more.Count == 0 || (moreCount == 0 && !_showAllFields)) return;
 
         var toggle = new LinkLabel
         {
-            Text = _showAllFields ? "▾ Fewer settings" : $"▸ More settings ({more.Count})",
+            Text = _showAllFields ? "▾ Fewer settings" : $"▸ More settings ({moreCount})",
             AutoSize = true, Margin = new Padding(3, 10, 3, 6),
         };
         toggle.LinkClicked += (_, _) =>
@@ -866,32 +906,138 @@ internal sealed class ConfigForm : Form
         _fields.SetColumnSpan(toggle, 2);
         _fields.RowCount++;
         if (_showAllFields)
-            foreach (var f in more) AddField(scope, f.Prop, f.Key, f.Meta, objectPath, ensure, defaults);
+            foreach (var add in more) add();
     }
 
-    private void AddField(string scope, PropertyInfo prop, string key, FieldMeta meta, JPath objectPath, Func<JPath>? ensure, object? defaults)
+    /// <summary>A key's value in effect, as text: what the item sets, or else its default ("true", "ifStarted", "10"…).</summary>
+    private string? EffectiveValue(JPath objectPath, List<(PropertyInfo Prop, string Key)> props, object? defaults, string key)
+    {
+        switch ((_doc.Find(objectPath) as JObject)?[key])
+        {
+            case JValue { Kind: JValueKind.True }: return "true";
+            case JValue { Kind: JValueKind.False }: return "false";
+            case JValue { Kind: JValueKind.Null }: return null;
+            case JValue { String: { } str }: return str;
+            case JValue other: return other.Raw;
+            case { } node: return JsoncDocument.Compact(node);
+        }
+        var prop = props.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase)).Prop;
+        var def = prop is null || defaults is null ? null : SafeGet(prop, defaults);
+        return def switch
+        {
+            null => null,
+            bool b => b ? "true" : "false",
+            Enum e => JsonNamingPolicy.CamelCase.ConvertName(e.ToString()),
+            string text => text.Length == 0 ? null : text,
+            IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+            _ => def.ToString(),
+        };
+    }
+
+    /// <summary>Several keys as one radio-button choice (see <see cref="Choice"/>).</summary>
+    private void AddChoice(Choice choice, JPath objectPath, Func<JPath>? ensure, Func<string, string?> effective)
+    {
+        var options = new List<(string Label, string? Hint)>();
+        foreach (var o in choice.Options)
+            options.Add((o.Label, o.IsDefault ? (o.Hint is null ? "(default)" : $"{o.Hint} (default)") : o.Hint));
+        var selected = Math.Clamp(choice.Current(effective), 0, options.Count - 1);
+        var (panel, buttons) = CreateRadioPanel(options, selected, i => ApplyEdit(d =>
+        {
+            var path = d.Find(objectPath) is JObject ? objectPath : ensure?.Invoke() ?? objectPath;
+            foreach (var (k, json) in choice.Options[i].Writes) d.SetProperty(path, k, json);
+        }));
+        var label = FieldLabel(choice.Label, top: 5);
+        panel.Anchor = AnchorStyles.Left;
+        var row = _fields.RowCount++;
+        _fields.Controls.Add(label, 0, row);
+        _fields.Controls.Add(panel, 1, row);
+        Register(choice.Keys.ToArray(), label, panel, buttons[selected], choice.Help, new Control[] { label, panel }, null);
+    }
+
+    private void AddField(string scope, PropertyInfo prop, string key, FieldMeta meta, JPath objectPath, Func<JPath>? ensure,
+                          object? defaults, Func<bool>? applies)
     {
         var current = (_doc.Find(objectPath) as JObject)?[key];
         var def = defaults is null ? null : SafeGet(prop, defaults);
-        var label = new Label { Text = meta.Label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 14, 3) };
-        var editor = (scope, key) switch
-        {
-            ("audio", "device") => CreateAudioDevicePicker(objectPath, key, current, null),
-            ("profile", "playbackDevice") => CreateAudioDevicePicker(objectPath, key, current, AudioFlow.Playback),
-            ("profile", "microphoneDevice") => CreateAudioDevicePicker(objectPath, key, current, AudioFlow.Microphone),
-            ("profile", "when") => CreateWhenEditor(prop.PropertyType, key, current, def, objectPath),
-            _ => CreateEditor(prop.PropertyType, key, current, def, objectPath, ensure),
-        };
-        editor.Margin = new Padding(3, 4, 3, 4);
-        editor.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         var tip = (meta.Help.Length > 0 ? meta.Help + "\n\n" : "") + $"{key}: {DescribeType(prop.PropertyType, def)}";
-        _tips.SetToolTip(label, tip);
-        _tips.SetToolTip(editor, tip);
-        _fields.Controls.Add(label, 0, _fields.RowCount);
-        _fields.Controls.Add(editor, 1, _fields.RowCount);
-        _fields.RowCount++;
-        _fieldRows[key] = (label, editor, tip);
-        _fieldsPath = objectPath;
+        var row = _fields.RowCount++;
+
+        if (prop.PropertyType == typeof(bool))
+        {
+            // On/off: a checkbox showing the value in effect. Going back to the default removes the key.
+            var box = CreateCheckBox(meta.Label, current, def is true, json => WriteKey(objectPath, ensure, key, json));
+            box.Anchor = AnchorStyles.Left;
+            box.Margin = new Padding(3, 5, 3, 5);
+            _fields.Controls.Add(box, 1, row);
+            Register(new[] { key }, box, box, box, tip, new Control[] { box }, applies);
+            return;
+        }
+
+        var parts = (scope, key) switch
+        {
+            ("audio", "device") => Whole(CreateAudioDevicePicker(objectPath, key, current, null)),
+            ("profile", "playbackDevice") => Whole(CreateAudioDevicePicker(objectPath, key, current, AudioFlow.Playback)),
+            ("profile", "microphoneDevice") => Whole(CreateAudioDevicePicker(objectPath, key, current, AudioFlow.Microphone)),
+            ("profile", "when") => CreateWhenEditor(prop.PropertyType, key, current, def, objectPath),
+            ("group", "ref") => CreateGroupPicker(objectPath, key, current),
+            _ => CreateEditor(scope, prop.PropertyType, key, current, def, objectPath, ensure),
+        };
+        var isList = parts.Target is RadioButton or CheckBox; // radio buttons or a list of checkboxes
+        var text = FieldCatalog.UnitFor(key) is null ? meta.Label : FieldCatalog.WithoutUnit(meta.Label);
+        var label = FieldLabel(text, top: isList ? 5 : 7);
+        if (!isList) parts.Editor.Margin = new Padding(3, 4, 3, 4);
+        parts.Editor.Anchor = parts.Stretch ? AnchorStyles.Left | AnchorStyles.Right : AnchorStyles.Left;
+        _fields.Controls.Add(label, 0, row);
+        _fields.Controls.Add(parts.Editor, 1, row);
+        Register(new[] { key }, label, parts.Editor, parts.Target, tip, new Control[] { label, parts.Editor }, applies);
+    }
+
+    private static EditorParts Whole(Control c) => new(c, c);
+
+    private static Label FieldLabel(string text, int top) =>
+        new() { Text = text, AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Left, Margin = new Padding(3, top, 14, 3) };
+
+    /// <summary>Remember a field on show (for problems, Go to and showing/hiding), give it its tooltip, and hide it if it doesn't apply.</summary>
+    private void Register(string[] keys, Control label, Control editor, Control target, string tip, Control[] cells, Func<bool>? applies)
+    {
+        var row = new FieldRow(keys, label, editor, target, tip, cells, applies);
+        foreach (var k in keys) _fieldRows[k] = row;
+        SetTipDeep(label, tip);
+        SetTipDeep(editor, tip);
+        if (applies != null && !applies())
+            foreach (var c in cells) c.Visible = false;
+    }
+
+    /// <summary>The tooltip on a control and everything in it that doesn't have one of its own.</summary>
+    private void SetTipDeep(Control control, string tip)
+    {
+        if (string.IsNullOrEmpty(_tips.GetToolTip(control))) _tips.SetToolTip(control, tip);
+        foreach (Control child in control.Controls) SetTipDeep(child, tip);
+    }
+
+    /// <summary>After an edit: show the fields that now apply and hide the ones that don't.</summary>
+    private void UpdateFieldVisibility()
+    {
+        var rows = _fieldRows.Values.Distinct().Where(r => r.Applies != null).ToList();
+        if (rows.Count == 0) return;
+        _fields.SuspendLayout();
+        foreach (var row in rows)
+        {
+            var show = row.Applies!();
+            foreach (var c in row.Cells) c.Visible = show;
+        }
+        _fields.ResumeLayout();
+    }
+
+    /// <summary>Write (or with null, remove) one key, creating its object first if it's missing.</summary>
+    private bool WriteKey(JPath objectPath, Func<JPath>? ensure, string key, string? json)
+    {
+        if (json is null && _doc.Find(objectPath) is not JObject) return true; // nothing to remove
+        return ApplyEdit(d =>
+        {
+            var path = d.Find(objectPath) is JObject ? objectPath : ensure?.Invoke() ?? objectPath;
+            d.SetProperty(path, key, json);
+        });
     }
 
     private static object? SafeGet(PropertyInfo p, object o)
@@ -904,11 +1050,16 @@ internal sealed class ConfigForm : Form
         var u = Nullable.GetUnderlyingType(t) ?? t;
         var kind = u == typeof(bool) ? "true / false"
             : u.IsEnum ? string.Join(" | ", Enum.GetNames(u).Select(JsonNamingPolicy.CamelCase.ConvertName))
+            : EnumListType(u) is { } e ? "list of " + string.Join(" | ", Enum.GetNames(e).Select(JsonNamingPolicy.CamelCase.ConvertName))
             : u == typeof(string) ? "text"
             : IsNumber(u) ? "number"
             : "JSON";
         return def is null or "" ? kind : $"{kind}; default {DefaultText(def)}";
     }
+
+    /// <summary>The enum of a List&lt;enum&gt; setting (e.g. audio roles), or null.</summary>
+    private static Type? EnumListType(Type t) =>
+        t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>) && t.GetGenericArguments()[0].IsEnum ? t.GetGenericArguments()[0] : null;
 
     private static string DefaultText(object? def) => def switch
     {
@@ -917,6 +1068,7 @@ internal sealed class ConfigForm : Form
         Enum e => JsonNamingPolicy.CamelCase.ConvertName(e.ToString()),
         string s => s.Length == 0 ? "none" : s,
         System.Collections.ICollection { Count: 0 } => "none",
+        System.Collections.IEnumerable items => string.Join(", ", items.Cast<object>().Select(DefaultText)),
         IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
         _ => def.ToString() ?? "",
     };
@@ -924,48 +1076,226 @@ internal sealed class ConfigForm : Form
     private static bool IsNumber(Type t) =>
         t == typeof(int) || t == typeof(long) || t == typeof(double) || t == typeof(float) || t == typeof(decimal);
 
-    private Control CreateEditor(Type propType, string key, JNode? current, object? def, JPath objectPath, Func<JPath>? ensure)
+    private EditorParts CreateEditor(string scope, Type propType, string key, JNode? current, object? def, JPath objectPath, Func<JPath>? ensure)
     {
+        var nullable = Nullable.GetUnderlyingType(propType) != null;
         var u = Nullable.GetUnderlyingType(propType) ?? propType;
-
-        // Write (or with null, remove) this key, creating the parent object first if needed.
-        bool Write(string? json) => ApplyEdit(d =>
-        {
-            var path = d.Find(objectPath) is JObject ? objectPath : ensure?.Invoke() ?? objectPath;
-            d.SetProperty(path, key, json);
-        });
+        bool Write(string? json) => WriteKey(objectPath, ensure, key, json);
 
         if (u == typeof(bool) || u.IsEnum)
         {
-            var values = u == typeof(bool) ? new[] { "true", "false" } : Enum.GetNames(u).Select(JsonNamingPolicy.CamelCase.ConvertName).ToArray();
-            var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
-            combo.Items.Add($"default ({DefaultText(def)})");
-            combo.Items.AddRange(values.Cast<object>().ToArray());
+            // An enum, or an optional on/off (mute: leave it / mute / unmute): radio buttons.
+            var values = new List<string>();
+            if (nullable) values.Add("");
+            if (u == typeof(bool)) values.AddRange(new[] { "true", "false" });
+            else values.AddRange(Enum.GetNames(u).Select(n => JsonNamingPolicy.CamelCase.ConvertName(n)));
+            var defaultValue = def switch
+            {
+                bool b => b ? "true" : "false",
+                Enum e => JsonNamingPolicy.CamelCase.ConvertName(e.ToString()),
+                _ => "",
+            };
             var currentText = current switch
             {
+                null => defaultValue,
                 JValue { Kind: JValueKind.True } => "true",
                 JValue { Kind: JValueKind.False } => "false",
+                JValue { Kind: JValueKind.Null } => "",
                 JValue { String: { } s } => s,
-                null => null,
                 _ => JsoncDocument.Compact(current),
             };
-            var index = currentText is null ? 0
-                : Array.FindIndex(values, v => string.Equals(v, currentText, StringComparison.OrdinalIgnoreCase)) + 1;
-            if (index <= 0 && currentText != null)
-            {
-                combo.Items.Add(currentText); // keep an unexpected value visible rather than hiding it
-                index = combo.Items.Count - 1;
-            }
-            combo.SelectedIndex = index;
-            combo.SelectionChangeCommitted += (_, _) =>
-            {
-                var i = combo.SelectedIndex;
-                var json = i <= 0 ? null : u == typeof(bool) ? values[i - 1] : JsoncDocument.Quote((string)combo.Items[i]!);
-                Write(json);
-            };
-            return combo;
+            return CreateOptions(scope, key, u == typeof(bool), values, currentText, defaultValue, Write);
         }
 
+        if (EnumListType(u) is { } enumType) return CreateFlagList(scope, key, enumType, current, def, Write);
+
+        if (IsNumber(u))
+        {
+            var (number, _) = CreateTextBox(u, key, current, def, nullable, Write);
+            number.Width = 80;
+            if (FieldCatalog.UnitFor(key) is not { } unit) return new EditorParts(number, number, Stretch: false);
+            number.Margin = Padding.Empty;
+            var flow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
+            flow.Controls.Add(number);
+            flow.Controls.Add(new Label { Text = unit, AutoSize = true, Margin = new Padding(6, 4, 0, 0) });
+            return new EditorParts(flow, number, Stretch: false);
+        }
+
+        if (u == typeof(string) && PathKeys.Contains(key)) return CreatePathEditor(scope, key, current, def, Write);
+
+        var (box, _) = CreateTextBox(u, key, current, def, nullable, Write);
+        return new EditorParts(box, box);
+    }
+
+    /// <summary>A checkbox for an on/off key: ticked when it's on (set, or by default). Going back to the default removes the key.</summary>
+    private static CheckBox CreateCheckBox(string text, JNode? current, bool def, Func<string?, bool> write)
+    {
+        var box = new CheckBox { Text = text, AutoSize = true };
+        box.CheckState = current switch
+        {
+            null => def ? CheckState.Checked : CheckState.Unchecked,
+            JValue { Kind: JValueKind.True } => CheckState.Checked,
+            JValue { Kind: JValueKind.False } => CheckState.Unchecked,
+            _ => CheckState.Indeterminate, // not true or false: the status line says what's wrong
+        };
+        box.CheckedChanged += (_, _) => write(box.Checked == def ? null : box.Checked ? "true" : "false");
+        return box;
+    }
+
+    /// <summary>
+    /// Radio buttons for an enum or an optional on/off. The default is marked, and choosing it removes the key.
+    /// A value that isn't one of the choices (a typo in the file) is shown as an extra option until it's changed.
+    /// </summary>
+    private EditorParts CreateOptions(string scope, string key, bool isBool, List<string> values, string currentText, string defaultValue,
+                                      Func<string?, bool> write)
+    {
+        var options = new List<(string Label, string? Hint)>();
+        foreach (var value in values)
+        {
+            var text = FieldCatalog.OptionFor(scope, key, value);
+            var label = text?.Label ?? (value.Length == 0 ? "Not set" : isBool ? (value == "true" ? "Yes" : "No") : FieldCatalog.LabelFromKey(value));
+            var hint = text?.Hint;
+            if (string.Equals(value, defaultValue, StringComparison.OrdinalIgnoreCase))
+                hint = hint is null ? "(default)" : $"{hint} (default)";
+            options.Add((label, hint));
+        }
+        var selected = values.FindIndex(v => string.Equals(v, currentText, StringComparison.OrdinalIgnoreCase));
+        if (selected < 0)
+        {
+            options.Add(($"\"{currentText}\"", "isn't one of the choices"));
+            selected = options.Count - 1;
+        }
+        var (panel, buttons) = CreateRadioPanel(options, selected, i =>
+        {
+            if (i >= values.Count) return; // the unrecognised value: nothing to write
+            var value = values[i];
+            var isDefault = value.Length == 0 || string.Equals(value, defaultValue, StringComparison.OrdinalIgnoreCase);
+            write(isDefault ? null : isBool ? value : JsoncDocument.Quote(value));
+        });
+        return new EditorParts(panel, buttons[selected], Stretch: false);
+    }
+
+    /// <summary>
+    /// One radio button per option, with an optional grey hint after each. They share one parent, so they work as a
+    /// group (arrow keys included): in a row when they're short, otherwise one per line with the hints lined up.
+    /// </summary>
+    private (Control Panel, RadioButton[] Buttons) CreateRadioPanel(IReadOnlyList<(string Label, string? Hint)> options, int selected, Action<int> onSelect)
+    {
+        var buttons = new RadioButton[options.Count];
+        Control panel;
+        var inRow = options.Count <= 5 && options.Sum(o => o.Label.Length + (o.Hint?.Length ?? 0)) <= 52;
+        if (inRow)
+        {
+            var flow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0, 1, 0, 1) };
+            for (var i = 0; i < options.Count; i++)
+            {
+                buttons[i] = new RadioButton { Text = options[i].Label, AutoSize = true, Margin = new Padding(3, 3, options[i].Hint is null ? 14 : 0, 3) };
+                flow.Controls.Add(buttons[i]);
+                if (options[i].Hint is { } hint)
+                {
+                    var h = Hint(hint, buttons[i]);
+                    h.Margin = new Padding(0, 5, 14, 3);
+                    flow.Controls.Add(h);
+                }
+            }
+            panel = flow;
+        }
+        else
+        {
+            var table = new TableLayoutPanel
+            {
+                ColumnCount = 2, RowCount = options.Count, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 1, 0, 1),
+            };
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (var i = 0; i < options.Count; i++)
+            {
+                buttons[i] = new RadioButton { Text = options[i].Label, AutoSize = true, Margin = new Padding(3, 2, 8, 2) };
+                table.Controls.Add(buttons[i], 0, i);
+                if (options[i].Hint is { } hint) table.Controls.Add(Hint(hint, buttons[i]), 1, i);
+            }
+            panel = table;
+        }
+        for (var i = 0; i < buttons.Length; i++) buttons[i].Checked = i == selected;
+        for (var i = 0; i < buttons.Length; i++)
+        {
+            var index = i;
+            var button = buttons[i];
+            button.CheckedChanged += (_, _) => { if (button.Checked) onSelect(index); };
+        }
+        return (panel, buttons);
+    }
+
+    /// <summary>Grey text after an option; clicking it picks the option.</summary>
+    private static HintLabel Hint(string text, ButtonBase target)
+    {
+        var hint = new HintLabel { Text = text, Margin = new Padding(0, 4, 3, 0) };
+        hint.Click += (_, _) =>
+        {
+            if (target is RadioButton radio) radio.Checked = true;
+            else if (target is CheckBox check) check.Checked = !check.Checked;
+            target.Focus();
+        };
+        return hint;
+    }
+
+    /// <summary>
+    /// A list of enum values (audio roles) as checkboxes. Ticking exactly the default ones removes the key;
+    /// at least one stays ticked.
+    /// </summary>
+    private EditorParts CreateFlagList(string scope, string key, Type enumType, JNode? current, object? def, Func<string?, bool> write)
+    {
+        var names = Enum.GetNames(enumType).Select(n => JsonNamingPolicy.CamelCase.ConvertName(n)).ToList();
+        var defaults = (def as System.Collections.IEnumerable)?.Cast<object>()
+                           .Select(o => JsonNamingPolicy.CamelCase.ConvertName(o.ToString() ?? "")).ToList() ?? new List<string>();
+        var chosen = current is JArray array
+            ? array.Items.OfType<JValue>().Select(v => v.String).OfType<string>().ToList()
+            : defaults;
+
+        var table = new TableLayoutPanel
+        {
+            ColumnCount = 2, RowCount = names.Count, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 1, 0, 1),
+        };
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var boxes = new List<CheckBox>();
+        for (var i = 0; i < names.Count; i++)
+        {
+            var text = FieldCatalog.OptionFor(scope, key, names[i]);
+            var box = new CheckBox
+            {
+                Text = text?.Label ?? FieldCatalog.LabelFromKey(names[i]), AutoSize = true, Margin = new Padding(3, 2, 8, 2),
+                Checked = chosen.Contains(names[i], StringComparer.OrdinalIgnoreCase),
+            };
+            boxes.Add(box);
+            table.Controls.Add(box, 0, i);
+            if (text?.Hint is { } hint) table.Controls.Add(Hint(hint, box), 1, i);
+        }
+        foreach (var box in boxes)
+        {
+            var changed = box;
+            changed.CheckedChanged += (_, _) =>
+            {
+                var picked = names.Where((_, i) => boxes[i].Checked).ToList();
+                if (picked.Count == 0)
+                {
+                    changed.Checked = true; // writes the same one-item list again, i.e. nothing changes
+                    SetStatus("Keep at least one ticked.", error: true);
+                    return;
+                }
+                var same = picked.Count == defaults.Count && picked.All(p => defaults.Contains(p, StringComparer.OrdinalIgnoreCase));
+                write(same ? null : "[" + string.Join(", ", picked.Select(JsoncDocument.Quote)) + "]");
+            };
+        }
+        return new EditorParts(table, boxes[0], Stretch: false);
+    }
+
+    /// <summary>
+    /// A text field that writes when you press Enter or leave it (Esc puts it back). Strings and numbers are plain
+    /// text; anything else is JSON. Returns the box and its commit (for a Browse button).
+    /// </summary>
+    private (TextBox Box, Action Commit) CreateTextBox(Type u, string key, JNode? current, object? def, bool nullable, Func<string?, bool> write)
+    {
         var simple = u == typeof(string) || IsNumber(u);
         var box = new TextBox();
         if (!simple)
@@ -976,6 +1306,7 @@ internal sealed class ConfigForm : Form
             box.Font = new Font(FontFamily.GenericMonospace, box.Font.Size);
             box.PlaceholderText = "JSON, e.g. { \"type\": \"process\", \"name\": \"VarjoBase\" }";
         }
+        else if (IsNumber(u)) box.PlaceholderText = def is null ? (nullable ? "not set" : "") : DefaultText(def);
         else if (def is not (null or "")) box.PlaceholderText = $"default: {DefaultText(def)}";
 
         var original = current switch
@@ -1009,6 +1340,7 @@ internal sealed class ConfigForm : Form
                 {
                     SetStatus($"{key}: \"{text}\" isn't a {(u == typeof(int) || u == typeof(long) ? "whole number" : "number")}", error: true);
                     box.Text = original;
+                    _pendingCommit = null;
                     return;
                 }
                 json = JsoncDocument.Literal(d);
@@ -1022,7 +1354,7 @@ internal sealed class ConfigForm : Form
                     return; // leave the text for the user to fix
                 }
             }
-            if (Write(json)) original = text;
+            if (write(json)) original = text;
         }
 
         box.TextChanged += (_, _) => _pendingCommit = Commit;
@@ -1032,7 +1364,189 @@ internal sealed class ConfigForm : Form
             if (e.KeyCode == Keys.Enter && (simple || e.Control)) { Commit(); e.SuppressKeyPress = true; }
             if (e.KeyCode == Keys.Escape) { box.Text = original; _pendingCommit = null; e.SuppressKeyPress = true; }
         };
-        return box;
+        return (box, new Action(Commit));
+    }
+
+    /// <summary>Path keys that hold a folder: Browse picks a folder, and the check looks for one.</summary>
+    private static readonly HashSet<string> FolderKeys = new(StringComparer.OrdinalIgnoreCase) { "workingDirectory", "installPath", "savedGames" };
+
+    /// <summary>A file or folder path: the text, a Browse button, and whether it exists.</summary>
+    private EditorParts CreatePathEditor(string scope, string key, JNode? current, object? def, Func<string?, bool> write)
+    {
+        var status = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(8, 0, 0, 0) };
+        TextBox? field = null;
+        void UpdateStatus()
+        {
+            var (found, text) = CheckPath(scope, key, field?.Text ?? "");
+            status.Text = text;
+            status.ForeColor = found switch { true => Theme.Success, false => Theme.Danger, _ => Theme.Hint };
+        }
+
+        var (box, commit) = CreateTextBox(typeof(string), key, current, def, false, json =>
+        {
+            var written = write(json);
+            UpdateStatus();
+            return written;
+        });
+        field = box;
+        box.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        box.Margin = Padding.Empty;
+
+        var browse = new Button { Text = "Browse…", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(6, 0, 0, 0) };
+        browse.Click += (_, _) =>
+        {
+            if (Browse(scope, key, box.Text) is not { } picked) return;
+            box.Text = picked;
+            commit();
+        };
+
+        var panel = new TableLayoutPanel
+        {
+            ColumnCount = 3, RowCount = 1, AutoSize = false,
+            Height = Math.Max(box.PreferredHeight, browse.PreferredSize.Height) + 2,
+        };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        panel.Controls.Add(box, 0, 0);
+        panel.Controls.Add(browse, 1, 0);
+        panel.Controls.Add(status, 2, 0);
+        UpdateStatus();
+        return new EditorParts(panel, box);
+    }
+
+    /// <summary>A file (or folder) dialog for a path field, starting where the current value points.</summary>
+    private string? Browse(string scope, string key, string currentText)
+    {
+        var start = ResolvePath(scope, key, currentText);
+        var what = FieldCatalog.Get(scope, key).Label.ToLowerInvariant();
+        if (FolderKeys.Contains(key))
+        {
+            using var folder = new FolderBrowserDialog { Description = $"Choose the {what}", UseDescriptionForTitle = true, ShowNewFolderButton = false };
+            if (start != null && Directory.Exists(start)) folder.SelectedPath = start;
+            return folder.ShowDialog(this) == DialogResult.OK ? folder.SelectedPath : null;
+        }
+
+        using var open = new OpenFileDialog
+        {
+            Title = $"Choose the {what}",
+            Filter = string.Equals(key, "presetFile", StringComparison.OrdinalIgnoreCase)
+                ? "Options file (*.lua)|*.lua|All files (*.*)|*.*"
+                : "Programs (*.exe;*.bat;*.cmd;*.ps1)|*.exe;*.bat;*.cmd;*.ps1|All files (*.*)|*.*",
+            CheckFileExists = true, DereferenceLinks = true, RestoreDirectory = true,
+        };
+        try
+        {
+            if (start != null && File.Exists(start))
+            {
+                open.InitialDirectory = Path.GetDirectoryName(start) ?? "";
+                open.FileName = Path.GetFileName(start);
+            }
+            else if (start != null && Path.GetDirectoryName(start) is { } dir && Directory.Exists(dir)) open.InitialDirectory = dir;
+        }
+        catch { /* a malformed path: the dialog starts wherever it likes */ }
+        if (open.ShowDialog(this) != DialogResult.OK) return null;
+
+        var picked = open.FileName;
+        // DCS's executable is relative to its install folder when it's inside it.
+        if (scope == "dcs" && string.Equals(key, "executable", StringComparison.OrdinalIgnoreCase) && DcsInstallPath() is { } install)
+        {
+            var relative = Path.GetRelativePath(install, picked);
+            if (!relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative)) picked = relative;
+        }
+        return picked;
+    }
+
+    /// <summary>A path field's value as a full path, or null: empty, a shell: target, a URL, wildcards, a bare command…</summary>
+    private string? ResolvePath(string scope, string key, string text)
+    {
+        var raw = ActionContext.Unquote(text);
+        if (raw.Length == 0) return null;
+        var expanded = Environment.ExpandEnvironmentVariables(raw);
+        if (expanded.Contains('%') || expanded.Contains("://") || expanded.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ||
+            expanded.IndexOfAny(new[] { '*', '?' }) >= 0)
+            return null;
+        try
+        {
+            if (Path.IsPathRooted(expanded)) return Path.GetFullPath(expanded);
+            if (scope == "dcs" && string.Equals(key, "executable", StringComparison.OrdinalIgnoreCase) && DcsInstallPath() is { } install)
+                return Path.GetFullPath(Path.Combine(install, expanded));
+        }
+        catch { /* not a valid path */ }
+        return null;
+    }
+
+    /// <summary>Whether a path field's file or folder exists: true, false, or null when it can't be checked.</summary>
+    private (bool? Found, string Text) CheckPath(string scope, string key, string text)
+    {
+        var folder = FolderKeys.Contains(key);
+        try
+        {
+            if (ResolvePath(scope, key, text) is { } full)
+            {
+                if (folder ? Directory.Exists(full) : File.Exists(full)) return (true, "✓ Found");
+                if (scope == "dcs" && string.Equals(key, "executable", StringComparison.OrdinalIgnoreCase) && File.Exists(SwapBinFolder(full)))
+                    return (true, "✓ Found");
+                return (false, "✗ Not found");
+            }
+            // A bare program name (powershell, nircmd.exe) is looked up on the PATH, as Windows would.
+            var bare = ActionContext.Unquote(text);
+            if (!folder && bare.Length > 0 && bare.IndexOfAny(new[] { '\\', '/', '%', ':', '*', '?' }) < 0)
+                return FindOnPath(bare) ? (true, "✓ On PATH") : (false, "✗ Not on PATH");
+        }
+        catch { /* can't tell */ }
+        return (null, "");
+    }
+
+    private static bool FindOnPath(string name)
+    {
+        var extensions = Path.HasExtension(name)
+            ? new[] { "" }
+            : (Environment.GetEnvironmentVariable("PATHEXT") ?? ".EXE;.BAT;.CMD").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var ext in extensions)
+                try
+                {
+                    if (File.Exists(Path.Combine(Environment.ExpandEnvironmentVariables(dir.Trim().Trim('"')), name + ext))) return true;
+                }
+                catch { /* a malformed PATH entry */ }
+        return false;
+    }
+
+    /// <summary>bin-mt\ ↔ bin\, as DCS settings try when the executable isn't found.</summary>
+    private static string SwapBinFolder(string path) =>
+        path.Contains(@"\bin-mt\", StringComparison.OrdinalIgnoreCase)
+            ? path.Replace(@"\bin-mt\", @"\bin\", StringComparison.OrdinalIgnoreCase)
+            : path.Replace(@"\bin\", @"\bin-mt\", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The DCS install folder as set (or the default), if it's a full path.</summary>
+    private string? DcsInstallPath()
+    {
+        var raw = ((_doc.Root as JObject)?["dcs"] as JObject)?.GetString("installPath") ?? new DcsSettings().InstallPath;
+        var path = Environment.ExpandEnvironmentVariables(ActionContext.Unquote(raw));
+        return Path.IsPathRooted(path) ? path : null;
+    }
+
+    /// <summary>"Run a group": the groups in this config to pick from.</summary>
+    private EditorParts CreateGroupPicker(JPath objectPath, string key, JNode? current)
+    {
+        var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        var names = ((_doc.Root as JObject)?["groups"] as JObject)?.Properties.Select(p => p.Name).ToList() ?? new List<string>();
+        var name = (current as JValue)?.String;
+        foreach (var n in names) combo.Items.Add(n);
+        var index = names.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0 && !string.IsNullOrEmpty(name))
+        {
+            combo.Items.Add(name); // a group that doesn't exist: the status line says so
+            index = combo.Items.Count - 1;
+        }
+        combo.SelectedIndex = index;
+        combo.SelectionChangeCommitted += (_, _) =>
+        {
+            if (combo.SelectedItem is string picked) ApplyEdit(d => d.SetProperty(objectPath, key, JsoncDocument.Quote(picked)));
+        };
+        return new EditorParts(combo, combo, Stretch: false);
     }
 
     /// <summary>What the audio device picker lists: one connected device.</summary>
@@ -1100,9 +1614,9 @@ internal sealed class ConfigForm : Form
     /// The profile's "Use when": the condition as JSON, plus a list of the USB devices plugged in now.
     /// Picking one (your headset) writes { "type": "device", "instanceId": "*VID_xxxx&PID_yyyy*" }.
     /// </summary>
-    private Control CreateWhenEditor(Type propType, string key, JNode? current, object? def, JPath objectPath)
+    private EditorParts CreateWhenEditor(Type propType, string key, JNode? current, object? def, JPath objectPath)
     {
-        var json = CreateEditor(propType, key, current, def, objectPath, null);
+        var json = CreateEditor("profile", propType, key, current, def, objectPath, null).Editor;
         json.Dock = DockStyle.Fill;
 
         var picker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 0) };
@@ -1137,7 +1651,7 @@ internal sealed class ConfigForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         panel.Controls.Add(json, 0, 0);
         panel.Controls.Add(picker, 0, 1);
-        return panel;
+        return new EditorParts(panel, json);
     }
 
     private JPath EnsureObject(JPath parent, string name, int index)
@@ -1178,6 +1692,7 @@ internal sealed class ConfigForm : Form
         if (structural) BuildTree(selectKey);
         else RefreshLabels();
         Revalidate();
+        if (!structural) UpdateFieldVisibility();
         UpdateChrome();
         return true;
     }
@@ -1230,8 +1745,17 @@ internal sealed class ConfigForm : Form
 
     private void FocusFirstField()
     {
-        var first = _fields.Controls.OfType<Control>().FirstOrDefault(c => c is TextBox or ComboBox);
+        var first = Descendants(_fields).FirstOrDefault(c => c is TextBox or ComboBox);
         if (first != null) BeginInvoke(new Action(() => first.Focus()));
+    }
+
+    private static IEnumerable<Control> Descendants(Control parent)
+    {
+        foreach (Control c in parent.Controls)
+        {
+            yield return c;
+            foreach (var d in Descendants(c)) yield return d;
+        }
     }
 
     private void Duplicate()
@@ -1888,22 +2412,23 @@ internal sealed class ConfigForm : Form
         if (_fieldRows.TryGetValue(p.Key, out var row))
         {
             _fieldsHost.ScrollControlIntoView(row.Editor);
-            BeginInvoke(new Action(() => row.Editor.Focus()));
+            BeginInvoke(new Action(() => row.Target.Focus()));
         }
     }
 
     /// <summary>Red labels (and the problem in the tooltip) on the fields on show that have problems.</summary>
     private void MarkProblemFields()
     {
-        foreach (var (key, row) in _fieldRows)
+        foreach (var row in _fieldRows.Values.Distinct())
         {
             var problems = _problems.Where(p => p.Key != null && p.Path != null && _fieldsPath != null &&
                                                 p.Path.Equals(_fieldsPath) &&
-                                                string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase)).ToList();
-            row.Label.ForeColor = problems.Count > 0 ? Color.Firebrick : SystemColors.ControlText;
+                                                row.Keys.Contains(p.Key, StringComparer.OrdinalIgnoreCase)).ToList();
+            row.Label.ForeColor = problems.Count > 0 ? Theme.Danger : Theme.Text;
             var tip = problems.Count > 0 ? "⚠ " + string.Join("\n⚠ ", problems.Select(FriendlyProblem)) + "\n\n" + row.Tip : row.Tip;
             _tips.SetToolTip(row.Label, tip);
             _tips.SetToolTip(row.Editor, tip);
+            _tips.SetToolTip(row.Target, tip);
         }
     }
 
