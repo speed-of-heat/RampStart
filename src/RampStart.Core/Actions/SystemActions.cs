@@ -17,6 +17,11 @@ public sealed class ServiceAction : ActionBase
 {
     public string ServiceName { get; set; } = "";
     public ServiceState State { get; set; } = ServiceState.Stopped;
+    /// <summary>
+    /// While it's stopped for the flight, also set it to Disabled, so nothing can start it again
+    /// (Windows Update is started on demand by other parts of Windows). Put back afterwards.
+    /// </summary>
+    public bool Disable { get; set; }
     /// <summary>Put it back to how it was after the flight.</summary>
     public bool Restore { get; set; } = true;
     public int TimeoutSeconds { get; set; } = 30;
@@ -31,26 +36,40 @@ public sealed class ServiceAction : ActionBase
         catch (InvalidOperationException) { Log.Warn($"    service {ServiceName} not found"); return; }
 
         var want = State == ServiceState.Running ? ServiceControllerStatus.Running : ServiceControllerStatus.Stopped;
-        if (status == want) { Log.Debug($"    {ServiceName} already {want}"); return; }
+        var startType = ServiceTasks.StartTypeOf(ServiceName);
+        var disable = Disable && want == ServiceControllerStatus.Stopped && startType is not (null or "disabled");
+        if (status == want && !disable) { Log.Debug($"    {ServiceName} already {want.ToString().ToLowerInvariant()}"); return; }
 
-        try
-        {
-            if (want == ServiceControllerStatus.Stopped) sc.Stop(); else sc.Start();
-        }
-        catch (InvalidOperationException ex) when (ex.InnerException is Win32Exception { NativeErrorCode: 5 })
-        {
-            throw new UnauthorizedAccessException(
-                $"Access denied changing {ServiceName}. Run RampStart elevated, or use a scheduled task.", ex);
-        }
+        // Services need admin rights: RampStart uses its admin tasks for this service unless it's elevated.
+        if (!Environment.IsPrivilegedProcess && !ServiceTasks.Exist(ServiceName))
+            throw new InvalidOperationException(
+                $"changing the {ServiceName} service needs admin rights. In Edit config, select this step and " +
+                "click \"Set up admin tasks\" (one UAC prompt); RampStart then uses those.");
 
-        await Task.Run(() => sc.WaitForStatus(want, TimeSpan.FromSeconds(TimeoutSeconds)), ctx.Token);
+        if (disable)
+        {
+            await ServiceTasks.ApplyAsync(ServiceName, ServiceTasks.Op.Disable, null, ctx.Token);
+            Log.Info($"    {ServiceName} set to disabled (was {startType})");
+        }
+        if (status != want)
+        {
+            await ServiceTasks.ApplyAsync(ServiceName,
+                want == ServiceControllerStatus.Stopped ? ServiceTasks.Op.Stop : ServiceTasks.Op.Start, null, ctx.Token);
+            await Task.Run(() => sc.WaitForStatus(want, TimeSpan.FromSeconds(TimeoutSeconds)), ctx.Token);
+            sc.Refresh();
+            if (sc.Status != want)
+                Log.Warn($"    {ServiceName} is {sc.Status.ToString().ToLowerInvariant()} after {TimeoutSeconds}s");
+            else Log.Info($"    {ServiceName} {want.ToString().ToLowerInvariant()}");
+        }
 
         if (Restore)
             ctx.Journal.Add(new RestoreItem
             {
-                Kind = want == ServiceControllerStatus.Stopped ? RestoreKind.StartService : RestoreKind.StopService,
+                Kind = RestoreKind.Service,
                 Label = $"restore service {ServiceName}",
                 ServiceName = ServiceName,
+                ServiceWasRunning = status == ServiceControllerStatus.Running,
+                ServiceStartType = disable ? startType : null,
                 TimeoutSeconds = TimeoutSeconds,
             });
     }
@@ -58,6 +77,8 @@ public sealed class ServiceAction : ActionBase
     public override IEnumerable<string> Validate(RampConfig cfg)
     {
         if (string.IsNullOrWhiteSpace(ServiceName)) yield return "needs \"serviceName\"";
+        else if (!ServiceTasks.IsValidName(ServiceName)) yield return "serviceName must be the service's short name (letters, digits, . _ -)";
+        if (Disable && State == ServiceState.Running) yield return "disable only applies when stopping a service";
     }
 }
 

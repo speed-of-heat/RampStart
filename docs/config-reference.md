@@ -90,8 +90,12 @@ With `restore: true`, the exe path and command line are captured before stopping
 ### `wait`
 `seconds`, or `untilProcess` / `untilWindow` with `timeoutSeconds` (60).
 
-### `service` – needs RampStart to run elevated
-`serviceName`, `state`: `stopped` | `running`, `restore` (true), `timeoutSeconds` (30).
+### `service` – stop or start a Windows service
+`serviceName` (the short name, e.g. `WSearch`, `wuauserv`), `state`: `stopped` | `running`,
+`disable` (false): while it's stopped, also set it to Disabled so nothing starts it again (Windows Update is started on demand by other parts of Windows),
+`restore` (true): afterwards put back its running state and start type, `timeoutSeconds` (30).
+
+Changing services needs admin rights, and RampStart doesn't run as administrator. In **Edit config…**, select the step and click **Set up admin tasks…**: after one UAC prompt, RampStart creates four tasks in Task Scheduler › RampStart (`svc-NAME-stop`, `-start`, `-disable`, `-reset`). Each runs one fixed `System32\sc.exe` command for that service, as you, with highest privileges, and RampStart runs them instead of needing admin rights itself. Nothing in them comes from a file you can edit, so they can't be used to run anything else. **Remove admin tasks** deletes them. If RampStart is running as administrator anyway, it changes the service directly.
 
 ### `optionsPreset`
 `preset` (any folder name under `Saved Games\…\Config\Presets`, e.g. `preset-vr`) or `presetFile`,

@@ -4,7 +4,7 @@ using RampStart.Core.Actions;
 
 namespace RampStart.Core.Engine;
 
-public enum RestoreKind { Relaunch, RunScheduledTask, StartService, StopService, CloseCompanion, RunCommand, AudioDefault, AudioVolume }
+public enum RestoreKind { Relaunch, RunScheduledTask, StartService, StopService, CloseCompanion, RunCommand, AudioDefault, AudioVolume, Service }
 
 /// <summary>One thing to undo after the flight.</summary>
 public sealed class RestoreItem
@@ -16,6 +16,9 @@ public sealed class RestoreItem
     public string? Arguments { get; set; }
     public string? TaskName { get; set; }
     public string? ServiceName { get; set; }
+    /// <summary>Service: whether it was running before the flight, and the start type to put back (if it was disabled).</summary>
+    public bool ServiceWasRunning { get; set; }
+    public string? ServiceStartType { get; set; }
     public CloseMethod CloseMethod { get; set; } = CloseMethod.Graceful;
     public int TimeoutSeconds { get; set; } = 10;
     public bool Force { get; set; }

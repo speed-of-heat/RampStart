@@ -398,6 +398,7 @@ internal sealed class ConfigForm : Form
                         Section($"### `{type}`") + Blank + Section("## Common action keys") + Blank + Section("## Conditions"));
                     if (TypeRegistry.Actions.TryGetValue(type, out var t)) AddFields(t, type, info.Path, null);
                     else AddNote($"Unknown step type \"{type}\". Use Open as text to fix it.");
+                    if (string.Equals(type, "service", StringComparison.OrdinalIgnoreCase)) AddServiceTasksRow(info.Path);
                     break;
                 default:
                     var (title, note) = info?.Kind switch
@@ -418,6 +419,88 @@ internal sealed class ConfigForm : Form
         MarkProblemFields();
         _fields.ResumeLayout();
         UpdateChrome();
+    }
+
+    /// <summary>
+    /// Under a service step: whether RampStart's admin tasks for that service exist, and a button that
+    /// creates (or removes) them through one UAC prompt.
+    /// </summary>
+    private void AddServiceTasksRow(JPath stepPath)
+    {
+        var status = new Label { AutoSize = true, MaximumSize = new Size(620, 0), Margin = new Padding(3, 12, 3, 3) };
+        var setUp = new Button { AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+        var remove = new LinkLabel { Text = "Remove admin tasks", AutoSize = true, Margin = new Padding(10, 11, 3, 3) };
+
+        string? ServiceName() => (_doc.Find(stepPath) as JObject)?.GetString("serviceName");
+
+        void UpdateRow()
+        {
+            var name = ServiceName();
+            if (!ServiceTasks.IsValidName(name))
+            {
+                status.Text = "Fill in Service (its short name, e.g. WSearch) to set up the admin tasks it needs.";
+                setUp.Text = "Set up admin tasks…";
+                setUp.Enabled = remove.Visible = false;
+                return;
+            }
+            setUp.Enabled = true;
+            var exist = ServiceTasks.Exist(name!);
+            status.Text = exist
+                ? $"✓ Admin tasks for {name} are set up: RampStart changes it through them, without running as administrator."
+                : $"Changing services needs admin rights. Set up admin tasks for {name} once (one UAC prompt) and RampStart uses " +
+                  "them from then on. They live in Task Scheduler › RampStart and only run sc.exe start/stop/config for this service.";
+            status.ForeColor = exist ? Color.ForestGreen : SystemColors.ControlText;
+            setUp.Text = exist ? "Set up again…" : "Set up admin tasks…";
+            remove.Visible = exist;
+        }
+
+        void RunHelper(bool create)
+        {
+            CommitPending();
+            var name = ServiceName();
+            if (!ServiceTasks.IsValidName(name)) { UpdateRow(); return; }
+            try
+            {
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                    Environment.ProcessPath!, $"{(create ? "--setup-service-tasks" : "--remove-service-tasks")} {name}")
+                {
+                    UseShellExecute = true,
+                    Verb = "runas", // the UAC prompt
+                });
+                if (p is null) return;
+                Cursor = Cursors.WaitCursor;
+                p.WaitForExit();
+                Cursor = Cursors.Default;
+                var message = p.ExitCode switch
+                {
+                    0 => create ? $"Admin tasks for {name} set up." : $"Admin tasks for {name} removed.",
+                    3 => $"There's no service called \"{name}\" on this PC. Check the name in Services (services.msc), the \"Service name\" line.",
+                    _ => $"Couldn't {(create ? "set up" : "remove")} the admin tasks (code {p.ExitCode}). The log has the details.",
+                };
+                SetStatus(message, error: p.ExitCode != 0);
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            {
+                SetStatus("Cancelled at the UAC prompt; nothing changed.", error: true);
+            }
+            finally { Cursor = Cursors.Default; }
+            UpdateRow();
+        }
+
+        setUp.Click += (_, _) => RunHelper(create: true);
+        remove.LinkClicked += (_, _) =>
+        {
+            if (Confirm($"Remove RampStart's admin tasks for {ServiceName()}? Service steps for it will then fail unless RampStart runs as administrator."))
+                RunHelper(create: false);
+        };
+        UpdateRow();
+
+        var panel = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 10, 0, 0), FlowDirection = FlowDirection.LeftToRight };
+        panel.Controls.AddRange(new Control[] { status, setUp, remove });
+        panel.SetFlowBreak(status, true);
+        _fields.Controls.Add(panel, 0, _fields.RowCount);
+        _fields.SetColumnSpan(panel, 2);
+        _fields.RowCount++;
     }
 
     private void SetHeading(string title, string subtitle, string helpTitle, string helpText)

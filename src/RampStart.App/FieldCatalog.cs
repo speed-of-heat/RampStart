@@ -73,10 +73,13 @@ internal static class FieldCatalog
         ["schtask.undoTaskName"] = new("Undo task", "Task to run after the flight to reverse this one (also after a crash, via Restore)."),
 
         // ---- service
-        ["service.serviceName"] = new("Service", "Windows service name (not the display name).", Key: true),
+        ["service.serviceName"] = new("Service", "The service's short name, e.g. WSearch for Windows Search or wuauserv for Windows Update " +
+                                              "(services.msc › the service › \"Service name\").", Key: true),
         ["service.state"] = new("State", "stopped or running.", Key: true),
+        ["service.disable"] = new("Disable during flight", "While it's stopped, also set it to Disabled so nothing can start it again " +
+                                                       "(Windows Update gets started on demand by other parts of Windows). Put back afterwards.", Key: true),
         ["service.restore"] = new("Restore after flight", "Put the service back how it was afterwards."),
-        ["service.timeoutSeconds"] = new("Timeout (seconds)", "How long to wait for the service to change state. Needs RampStart to run as admin."),
+        ["service.timeoutSeconds"] = new("Timeout (seconds)", "How long to wait for the service to change state."),
 
         // ---- window
         ["window.title"] = new("Window title", "Text to match against window titles.", Key: true),

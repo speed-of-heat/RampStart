@@ -169,6 +169,7 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
 - [x] Scan view: running apps by VRAM/RAM/CPU; add them to any group or phase as a `stop` (clean-up) or `launch` (companion) step
 - [x] DCS update check before launch (notify or ask; never auto-updates) and from the tray menu
 - [x] Built-in audio default-device action (drop the nircmd dependency)
+- [x] Service steps without admin rights: "Set up admin tasks…" creates fixed sc.exe tasks per service (one UAC prompt)
 - [ ] Scheduled tasks for elevated apps, created for you
   - when a step targets an app that runs elevated (spotted by Scan or the editor: its token can't be read
     without admin), offer to create the start and stop tasks RampStart needs, instead of making them by hand

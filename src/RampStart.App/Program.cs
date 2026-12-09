@@ -56,6 +56,11 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // One-shot admin helper, started by the config editor through a UAC prompt. It only creates or
+        // removes RampStart's four fixed tasks for one service, then exits: no tray, no pipe, no session.
+        if (args.Length == 2 && args[0] is "--setup-service-tasks" or "--remove-service-tasks")
+            return ServiceTaskHelper(args[0] == "--setup-service-tasks", args[1]);
+
         var opts = StartupOptions.Parse(args);
         ApplicationConfiguration.Initialize();
 
@@ -97,6 +102,32 @@ internal static class Program
 
         Application.Run(new TrayContext(opts));
         return 0;
+    }
+
+    /// <summary>Exit codes: 0 done, 2 not elevated, 3 not a service on this PC, 4 failed (see the log).</summary>
+    private static int ServiceTaskHelper(bool create, string service)
+    {
+        Log.Initialise();
+        if (!Environment.IsPrivilegedProcess)
+        {
+            Log.Warn($"Service task setup for {service}: not running as administrator");
+            return 2;
+        }
+        if (!ServiceTasks.IsValidName(service) || !ServiceTasks.ServiceExists(service))
+        {
+            Log.Warn($"Service task setup: \"{service}\" isn't a service on this PC");
+            return 3;
+        }
+        try
+        {
+            if (create) ServiceTasks.Create(service); else ServiceTasks.Remove(service);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Service task setup for {service} failed", ex);
+            return 4;
+        }
     }
 
     /// <summary>

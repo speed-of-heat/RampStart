@@ -354,6 +354,22 @@ public sealed class SessionRunner
                     await Task.Run(() => AudioDevices.SetVolume(item.AudioDeviceId, item.AudioVolume, item.AudioMute));
                 break;
 
+            case RestoreKind.Service:
+            {
+                var name = item.ServiceName!;
+                if (item.ServiceStartType != null)
+                    await ServiceTasks.ApplyAsync(name, ServiceTasks.Op.Reset, item.ServiceStartType, CancellationToken.None);
+                using var sc = new ServiceController(name);
+                var running = sc.Status == ServiceControllerStatus.Running;
+                if (item.ServiceWasRunning != running)
+                {
+                    var want = item.ServiceWasRunning ? ServiceControllerStatus.Running : ServiceControllerStatus.Stopped;
+                    await ServiceTasks.ApplyAsync(name, item.ServiceWasRunning ? ServiceTasks.Op.Start : ServiceTasks.Op.Stop, null, CancellationToken.None);
+                    await Task.Run(() => sc.WaitForStatus(want, TimeSpan.FromSeconds(item.TimeoutSeconds)));
+                }
+                break;
+            }
+
             case RestoreKind.StartService:
             case RestoreKind.StopService:
                 await Task.Run(() =>
