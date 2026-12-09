@@ -86,6 +86,9 @@ internal sealed class TrayContext : ApplicationContext
         if (SessionJournal.LoadPending() is { } pending)
             Balloon("Unfinished session",
                 $"{pending.Items.Count} item(s) from the last session weren't restored. Right-click → Restore previous session.", true);
+        else if (ServiceTasks.DisabledMarker.Names().Count > 0)
+            // No session to restore, yet a service RampStart disabled is still marked: a restore failed. Put it back.
+            _ = Task.Run(() => ServiceTasks.HealLeftDisabledAsync(_shutdown.Token));
 
         if (opts.Command != null) HandleCommand(opts.Command, opts.Profile);
     }
