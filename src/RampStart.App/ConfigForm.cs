@@ -50,23 +50,35 @@ internal sealed class ConfigForm : Form
         Dock = DockStyle.Fill, HideSelection = false, ShowNodeToolTips = true,
         ShowLines = false, FullRowSelect = true, BorderStyle = BorderStyle.None,
     };
+    // Header: icon, title and subtitle on the left; Enabled, Test and Help on the right.
+    private readonly TableLayoutPanel _header = new()
+    {
+        Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, RowCount = 2,
+        Padding = new Padding(20, 14, 20, 10),
+    };
+    private readonly Label _icon = new() { AutoSize = true, UseMnemonic = false, Margin = new Padding(0, 4, 12, 0) };
     private readonly Label _heading = new()
     {
-        Dock = DockStyle.Top, AutoSize = false, Height = 30, Padding = new Padding(10, 10, 10, 0),
-        Font = new Font(SystemFonts.MessageBoxFont ?? Control.DefaultFont, FontStyle.Bold),
+        Dock = DockStyle.Fill, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Margin = Padding.Empty,
+        Font = new Font("Segoe UI Semibold", 14f),
     };
-    /// <summary>The step's trailing // comment, or a one-line description of the item.</summary>
+    /// <summary>What kind of item it is and where it lives, and a step's trailing // comment.</summary>
     private readonly Label _subtitle = new()
     {
-        Dock = DockStyle.Top, AutoSize = false, Height = 24, Padding = new Padding(10, 2, 10, 0),
-        ForeColor = SystemColors.GrayText, AutoEllipsis = true,
+        Dock = DockStyle.Fill, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Margin = new Padding(0, 2, 0, 0),
     };
-    private readonly LinkLabel _helpLink = new() { Text = "Help", AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
-    private readonly Panel _fieldsHost = new() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(10, 6, 10, 6) };
+    private readonly OptionCheck _enabledCheck = new() { Text = "Enabled", Margin = new Padding(0, 7, 16, 0) };
+    private readonly Button _testButton = new() { Text = "Test", AutoSize = true, Margin = new Padding(0, 2, 16, 0) };
+    private readonly LinkLabel _helpLink = new() { Text = "Help", AutoSize = true, Margin = new Padding(0, 7, 0, 0) };
+    private bool _settingHeader;
+    private readonly Panel _fieldsHost = new() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20, 2, 20, 16) };
+    /// <summary>The page: a column of cards, then the More settings link.</summary>
     private readonly TableLayoutPanel _fields = new()
     {
-        Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2,
+        Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1,
     };
+    /// <summary>The card fields are being added to (see <see cref="BeginCard"/>).</summary>
+    private TableLayoutPanel? _rows;
     private string _helpTitle = "";
     private string _helpText = "";
     private Form? _helpWindow;
@@ -82,13 +94,13 @@ internal sealed class ConfigForm : Form
     private readonly ContextMenuStrip _problemMenu = new();
 
     private readonly ToolStrip _tools = new() { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top, Padding = new Padding(6, 2, 6, 2) };
-    private readonly ToolStripDropDownButton _add = new("+ Add");
+    private readonly ToolStripDropDownButton _add = new("Add");
     private readonly ToolStripButton _undoButton = new("Undo") { ToolTipText = "Undo (Ctrl+Z)" };
     private readonly ToolStripButton _redoButton = new("Redo") { ToolTipText = "Redo (Ctrl+Y)" };
     private readonly ContextMenuStrip _treeMenu = new();
     private TreeNode? _dropTarget;
 
-    private readonly Button _save = new() { Text = "Save", AutoSize = true };
+    private readonly Button _save = new() { Text = "Save", AutoSize = true, Tag = "primary" };
     private readonly Button _revert = new() { Text = "Revert", AutoSize = true };
     private readonly Button _openText = new() { Text = "Open as text", AutoSize = true };
     private readonly Button _close = new() { Text = "Close", AutoSize = true };
@@ -112,18 +124,41 @@ internal sealed class ConfigForm : Form
         MinimumSize = new Size(800, 480);
         KeyPreview = true;
 
-        _fields.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _fieldsHost.Controls.Add(_fields);
 
-        // Right-hand side: heading (with a Help link), subtitle, then the fields.
+        // Right-hand side: the header, then the page of cards.
+        _header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _icon.Font = Theme.IconFont(17f);
+        _heading.Height = TextRenderer.MeasureText("Ag", _heading.Font).Height + 6;
+        _subtitle.Height = TextRenderer.MeasureText("Ag", _subtitle.Font).Height + 2;
+        var actions = new FlowLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty,
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+        };
+        actions.Controls.AddRange(new Control[] { _enabledCheck, _testButton, _helpLink });
+        _header.Controls.Add(_icon, 0, 0);
+        _header.SetRowSpan(_icon, 2);
+        _header.Controls.Add(_heading, 1, 0);
+        _header.Controls.Add(_subtitle, 1, 1);
+        _header.Controls.Add(actions, 2, 0);
+        _header.SetRowSpan(actions, 2);
+        _helpLink.LinkClicked += (_, _) => ShowHelp();
+        _testButton.Click += (_, _) => _ = TestSelectedAsync();
+        _tips.SetToolTip(_testButton, "Run this step now, on its own (Ctrl+T)");
+        _tips.SetToolTip(_enabledCheck, "Untick to skip this step without deleting it (Ctrl+E)");
+        _enabledCheck.CheckedChanged += (_, _) =>
+        {
+            if (_settingHeader || Selected is not { Kind: NodeKind.Action } step) return;
+            ApplyEdit(d => d.SetProperty(step.Path, "enabled", _enabledCheck.Checked ? null : "false"));
+        };
+
         var right = new Panel { Dock = DockStyle.Fill };
         right.Controls.Add(_fieldsHost);
-        right.Controls.Add(_subtitle);
-        right.Controls.Add(_heading);
-        _heading.Controls.Add(_helpLink);
-        _heading.Resize += (_, _) => _helpLink.Location = new Point(_heading.Width - _helpLink.Width - 12, 10);
-        _helpLink.LinkClicked += (_, _) => ShowHelp();
+        right.Controls.Add(_header);
 
         var split = new SplitContainer { Dock = DockStyle.Fill };
         split.Panel1.Controls.Add(_tree);
@@ -185,9 +220,107 @@ internal sealed class ConfigForm : Form
             split.SplitterDistance = 340;
         };
 
+        _tools.Padding = new Padding(8, 4, 8, 4);
+        BuildTreeIcons();
         BuildTree(null);
-        Revalidate();
+        Theme.Apply(this);
+        StyleChrome();
+        Revalidate(); // after Apply, which gives every link the accent colour: the status line has its own
         UpdateChrome();
+        Theme.Changed += OnThemeChanged;
+        FormClosed += (_, _) => Theme.Changed -= OnThemeChanged;
+    }
+
+    // ================================================================ theme
+
+    private void OnThemeChanged()
+    {
+        // Deferred: the change can come from a click on the Theme setting, whose control is about to be rebuilt.
+        if (IsDisposed || !IsHandleCreated) return;
+        BeginInvoke(new Action(ApplyTheme));
+    }
+
+    private void ApplyTheme()
+    {
+        if (IsDisposed) return;
+        CommitPending();
+        Theme.Apply(this);
+        StyleChrome();
+        BuildTreeIcons();
+        RefreshLabels();
+        ShowSelected();
+        Revalidate(); // the status line's colour
+    }
+
+    /// <summary>The colours Theme.Apply doesn't set: the header, tooltips, toolbar icons.</summary>
+    private void StyleChrome()
+    {
+        var p = Theme.Current;
+        _subtitle.ForeColor = p.Secondary;
+        _icon.ForeColor = p.Accent;
+        Theme.StyleToolTip(_tips);
+        var size = Px(16);
+        _tools.ImageScalingSize = new Size(size, size);
+        SetToolImage(_add, "\uE710");
+        SetToolImage(_undoButton, "\uE7A7");
+        SetToolImage(_redoButton, "\uE7A6");
+    }
+
+    private void SetToolImage(ToolStripItem item, string glyph)
+    {
+        var old = item.Image;
+        item.Image = Theme.GlyphBitmap(glyph, Px(16), Theme.Current.Text);
+        old?.Dispose();
+    }
+
+    private int Px(float px) => (int)Math.Round(px * DeviceDpi / 96f);
+
+    /// <summary>
+    /// Show the theme picked under General straight away. The tray puts the saved one back when the editor
+    /// closes, so an unsaved pick doesn't stick.
+    /// </summary>
+    private void PreviewTheme()
+    {
+        var text = ((_doc.Root as JObject)?["general"] as JObject)?.GetString("theme");
+        Theme.SetMode(Enum.TryParse<ThemeMode>(text, ignoreCase: true, out var mode) ? mode : ThemeMode.System);
+    }
+
+    /// <summary>Icons for the tree and the header, from the icon font.</summary>
+    private static readonly Dictionary<string, string> NodeGlyphs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["settings"] = "\uE713", ["dcs"] = "\uE709", ["general"] = "\uE713",
+        ["groups"] = "\uE8B7", ["group"] = "\uE8B7", ["profiles"] = "\uE77B", ["profile"] = "\uE77B", ["phase"] = "\uE8FD",
+        ["step.launch"] = "\uE768", ["step.stop"] = "\uE71A", ["step.run"] = "\uE756", ["step.schtask"] = "\uE823",
+        ["step.service"] = "\uE90F", ["step.window"] = "\uE8A7", ["step.wait"] = "\uE916", ["step.optionsPreset"] = "\uE74E",
+        ["step.dcsUpdateCheck"] = "\uE72C", ["step.group"] = "\uE71D", ["step.audio"] = "\uE767", ["step.unknown"] = "\uE946",
+    };
+
+    private static string IconKey(NodeKind kind, JNode? node) => kind switch
+    {
+        NodeKind.Settings => "settings",
+        NodeKind.Dcs => "dcs",
+        NodeKind.General => "general",
+        NodeKind.Groups => "groups",
+        NodeKind.Group => "group",
+        NodeKind.Profiles => "profiles",
+        NodeKind.Profile => "profile",
+        NodeKind.Phase => "phase",
+        _ => (node as JObject)?.GetString("type") is { } type && NodeGlyphs.ContainsKey("step." + type) ? "step." + type : "step.unknown",
+    };
+
+    /// <summary>The tree's icons in the theme's colours, each also in a grey "off" version.</summary>
+    private void BuildTreeIcons()
+    {
+        var size = Math.Max(16, Px(16));
+        var list = new ImageList { ColorDepth = ColorDepth.Depth32Bit, ImageSize = new Size(size, size) };
+        foreach (var (key, glyph) in NodeGlyphs)
+        {
+            list.Images.Add(key, Theme.GlyphBitmap(glyph, size, Theme.Current.Secondary));
+            list.Images.Add(key + ".off", Theme.GlyphBitmap(glyph, size, Theme.Current.Tertiary));
+        }
+        var old = _tree.ImageList;
+        _tree.ImageList = list;
+        old?.Dispose();
     }
 
     // ================================================================ tree
@@ -320,8 +453,10 @@ internal sealed class ConfigForm : Form
             }
             if (disabled) text += "  (off)";
             if (n.Text != text) n.Text = text;
-            n.ForeColor = disabled ? SystemColors.GrayText : SystemColors.WindowText;
+            n.ForeColor = disabled ? Theme.Muted : Theme.Text;
             n.ToolTipText = tip ?? "";
+            var icon = IconKey(info.Kind, node) + (disabled ? ".off" : "");
+            if (n.ImageKey != icon) n.ImageKey = n.SelectedImageKey = icon;
         }
     }
 
@@ -361,6 +496,7 @@ internal sealed class ConfigForm : Form
         _fields.RowCount = 0;
         _fieldRows.Clear();
         _fieldsPath = null;
+        _rows = null;
         _subtitle.Text = "";
 
         var info = Selected;
@@ -369,27 +505,28 @@ internal sealed class ConfigForm : Form
             switch (info?.Kind)
             {
                 case NodeKind.Dcs:
-                    SetHeading("DCS", "Where DCS lives and how it's started.", "dcs settings", Section("### `dcs`"));
+                    SetHeading("DCS", "Where DCS lives and how it's started.", "dcs settings", Section("### `dcs`"), "dcs");
                     AddFields(typeof(DcsSettings), "dcs", info.Path, () => EnsureObject(JPath.Root, "dcs", 0));
                     break;
                 case NodeKind.General:
-                    SetHeading("General", "", "general settings", Section("### `general`"));
+                    SetHeading("General", "How RampStart looks, and how it tells you what it's doing.", "general settings",
+                        Section("### `general`"), "general");
                     AddFields(typeof(GeneralSettings), "general", info.Path, () => EnsureObject(JPath.Root, "general", 1));
                     break;
                 case NodeKind.Profile:
-                    SetHeading(_tree.SelectedNode!.Text, "Profile", "Profiles", Section("### Profile") + Blank + Section("## Conditions"));
+                    SetHeading(_tree.SelectedNode!.Text, "Profile", "Profiles", Section("### Profile") + Blank + Section("## Conditions"), "profile");
                     AddFields(typeof(Profile), "profile", info.Path, null);
                     AddNote("To pick a headset or its audio devices from the lists, power the headset on first " +
                             "(and start its software): devices that are off aren't listed.");
                     break;
                 case NodeKind.Phase:
                     SetHeading($"{_tree.SelectedNode!.Parent.Text} › {Phases.First(p => p.Key == (string)info.Path.Last).Label}",
-                        "Steps run top to bottom.", "Profiles", Section("### Profile"));
+                        "Steps run top to bottom.", "Profiles", Section("### Profile"), "phase");
                     AddNote("Right-click to add a step, or drag a program or shortcut here from Explorer or the desktop. " +
                             "Drag steps to reorder them or move them between phases and groups.");
                     break;
                 case NodeKind.Group:
-                    SetHeading($"{info.Path.Last}", "Group", "Groups", Section("### `group`"));
+                    SetHeading($"{info.Path.Last}", "Group", "Groups", Section("### `group`"), "group");
                     AddNote($"Runs wherever a \"Run a group\" step names \"{info.Path.Last}\". " +
                             "Right-click to add steps, rename it (those steps follow) or delete it. " +
                             "Drag a program or shortcut here from Explorer or the desktop to add a step that starts it.");
@@ -397,12 +534,16 @@ internal sealed class ConfigForm : Form
                 case NodeKind.Action when _doc.Find(info.Path) is JObject o:
                     var type = o.GetString("type") ?? "";
                     var comment = _doc.TrailingComment(o);
-                    SetHeading(StepTitles.GetValueOrDefault(type, type), comment is null ? "" : $"// {comment}", $"\"{type}\" steps",
-                        Section($"### `{type}`") + Blank + Section("## Common action keys") + Blank + Section("## Conditions"));
-                    if (TypeRegistry.Actions.TryGetValue(type, out var t)) AddFields(t, type, info.Path, null);
+                    var about = new[] { StepTitles.GetValueOrDefault(type, type), LocationOf(info.Path), comment is null ? "" : $"// {comment}" };
+                    SetHeading(ActionLabel(o), string.Join("  ·  ", about.Where(x => x.Length > 0)), $"\"{type}\" steps",
+                        Section($"### `{type}`") + Blank + Section("## Common action keys") + Blank + Section("## Conditions"),
+                        "step." + type);
+                    // Admin tasks sit with the program or service they're for, on the first card.
+                    Action? extra = string.Equals(type, "service", StringComparison.OrdinalIgnoreCase) ? () => AddServiceTasksRow(info.Path)
+                        : string.Equals(type, "launch", StringComparison.OrdinalIgnoreCase) ? () => AddAppTasksRow(info.Path)
+                        : null;
+                    if (TypeRegistry.Actions.TryGetValue(type, out var t)) AddFields(t, type, info.Path, null, extra);
                     else AddNote($"Unknown step type \"{type}\". Use Open as text to fix it.");
-                    if (string.Equals(type, "service", StringComparison.OrdinalIgnoreCase)) AddServiceTasksRow(info.Path);
-                    if (string.Equals(type, "launch", StringComparison.OrdinalIgnoreCase)) AddAppTasksRow(info.Path);
                     break;
                 default:
                     var (title, note) = info?.Kind switch
@@ -411,7 +552,8 @@ internal sealed class ConfigForm : Form
                         NodeKind.Profiles => ("Profiles", "Fly uses the first profile whose \"Use when\" is true, so order matters. Drag to reorder; right-click to add."),
                         _ => ("Settings", "Select an item on the left to edit it."),
                     };
-                    SetHeading(title, "", "the config file", Section("## Top level"));
+                    SetHeading(title, "", "the config file", Section("## Top level"),
+                        info?.Kind switch { NodeKind.Groups => "groups", NodeKind.Profiles => "profiles", _ => "settings" });
                     AddNote(note);
                     break;
             }
@@ -420,9 +562,34 @@ internal sealed class ConfigForm : Form
         {
             AddNote($"Can't show this item: {ex.Message}");
         }
+        Theme.Apply(_fields);
         MarkProblemFields();
         _fields.ResumeLayout();
+        _enabledCheck.Visible = _testButton.Visible = info?.Kind == NodeKind.Action;
         UpdateChrome();
+    }
+
+    /// <summary>Where a step lives, in words: "group companions" or "VR › Pre-flight".</summary>
+    private string LocationOf(JPath path)
+    {
+        var s = path.Segments;
+        if (s.Count >= 2 && s[0] is "groups" && s[1] is string group) return $"group {group}";
+        if (s.Count >= 3 && s[0] is "profiles" && s[1] is int index && s[2] is string phase)
+        {
+            var name = (_doc.Find(new JPath("profiles", index)) as JObject)?.GetString("name") is { Length: > 0 } n ? n : $"Profile {index + 1}";
+            var label = Phases.FirstOrDefault(x => x.Key == phase).Label ?? phase;
+            return $"{name} › {label}";
+        }
+        return "";
+    }
+
+    /// <summary>The header's Enabled tick, from the file (after an edit, an undo, or the right-click Disable).</summary>
+    private void SyncHeader()
+    {
+        if (Selected is not { Kind: NodeKind.Action } info || _doc.Find(info.Path) is not JObject step) return;
+        _settingHeader = true;
+        _enabledCheck.Checked = step["enabled"] is not JValue { Kind: JValueKind.False };
+        _settingHeader = false;
     }
 
     /// <summary>
@@ -453,7 +620,7 @@ internal sealed class ConfigForm : Form
                 ? $"✓ Admin tasks for {name} are set up: RampStart changes it through them, without running as administrator."
                 : $"Changing services needs admin rights. Set up admin tasks for {name} once (one UAC prompt) and RampStart uses " +
                   "them from then on. They live in Task Scheduler › RampStart and only run sc.exe start/stop/config for this service.";
-            status.ForeColor = exist ? Color.ForestGreen : SystemColors.ControlText;
+            status.ForeColor = exist ? Theme.Success : Theme.Text;
             setUp.Text = exist ? "Set up again…" : "Set up admin tasks…";
             remove.Visible = exist;
         }
@@ -502,9 +669,10 @@ internal sealed class ConfigForm : Form
         var panel = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 10, 0, 0), FlowDirection = FlowDirection.LeftToRight };
         panel.Controls.AddRange(new Control[] { status, setUp, remove });
         panel.SetFlowBreak(status, true);
-        _fields.Controls.Add(panel, 0, _fields.RowCount);
-        _fields.SetColumnSpan(panel, 2);
-        _fields.RowCount++;
+        var rows = Rows;
+        rows.Controls.Add(panel, 0, rows.RowCount);
+        rows.SetColumnSpan(panel, 2);
+        rows.RowCount++;
     }
 
     /// <summary>
@@ -561,14 +729,14 @@ internal sealed class ConfigForm : Form
         if (inUse)
         {
             status.Text = $"✓ Started and closed as administrator through RampStart's admin tasks for {name} (Task Scheduler › RampStart).";
-            status.ForeColor = Color.ForestGreen;
+            status.ForeColor = Theme.Success;
             setUp.Text = "Set up again…";
         }
         else
         {
             status.Text = "Does this app have to run as administrator? RampStart can start and close it through two admin tasks " +
                           "it creates for the Program above (one UAC prompt).";
-            status.ForeColor = SystemColors.GrayText;
+            status.ForeColor = Theme.Hint;
             setUp.Text = exists ? "Use its admin tasks" : "Set up admin tasks…";
         }
 
@@ -631,9 +799,10 @@ internal sealed class ConfigForm : Form
         var panel = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 10, 0, 0), FlowDirection = FlowDirection.LeftToRight };
         panel.Controls.AddRange(new Control[] { status, setUp, remove });
         panel.SetFlowBreak(status, true);
-        _fields.Controls.Add(panel, 0, _fields.RowCount);
-        _fields.SetColumnSpan(panel, 2);
-        _fields.RowCount++;
+        var rows = Rows;
+        rows.Controls.Add(panel, 0, rows.RowCount);
+        rows.SetColumnSpan(panel, 2);
+        rows.RowCount++;
     }
 
     /// <summary>
@@ -680,6 +849,7 @@ internal sealed class ConfigForm : Form
         void Capture(LogLevel level, string line) { lock (lines) lines.Add(line); }
 
         _testing = true;
+        _testButton.Enabled = false;
         UseWaitCursor = true;
         SetStatus($"Testing \"{label}\"…", error: false);
         Exception? failure = null;
@@ -704,6 +874,7 @@ internal sealed class ConfigForm : Form
             Log.Written -= Capture;
             UseWaitCursor = false;
             _testing = false;
+            _testButton.Enabled = true;
         }
 
         string output;
@@ -762,10 +933,11 @@ internal sealed class ConfigForm : Form
         return null;
     }
 
-    private void SetHeading(string title, string subtitle, string helpTitle, string helpText)
+    private void SetHeading(string title, string subtitle, string helpTitle, string helpText, string iconKey)
     {
         _heading.Text = title;
         _subtitle.Text = subtitle;
+        _icon.Text = NodeGlyphs.TryGetValue(iconKey, out var glyph) ? glyph : NodeGlyphs["step.unknown"];
         _helpTitle = helpTitle;
         _helpText = helpText;
         _helpLink.Visible = helpText.Length > 0;
@@ -789,6 +961,7 @@ internal sealed class ConfigForm : Form
                 BorderStyle = BorderStyle.None, BackColor = SystemColors.Window, WordWrap = true, TabStop = false,
             });
         }
+        Theme.Apply(_helpWindow);
         _helpWindow.Text = $"Help – {_helpTitle}";
         var box = (TextBox)_helpWindow.Controls[0];
         box.Text = _helpText;
@@ -806,11 +979,24 @@ internal sealed class ConfigForm : Form
 
     private void AddNote(string text)
     {
-        var l = new Label { Text = text, AutoSize = true, MaximumSize = new Size(600, 0), Margin = new Padding(3, 8, 3, 3) };
-        _fields.Controls.Add(l, 0, _fields.RowCount);
-        _fields.SetColumnSpan(l, 2);
-        _fields.RowCount++;
+        var rows = Rows;
+        var l = new Label { Text = text, AutoSize = true, UseMnemonic = false, MaximumSize = new Size(600, 0), Margin = new Padding(3, 4, 3, 4) };
+        rows.Controls.Add(l, 0, rows.RowCount);
+        rows.SetColumnSpan(l, 2);
+        rows.RowCount++;
     }
+
+    /// <summary>Start a card on the page; fields go on it until the next one.</summary>
+    private SectionCard BeginCard(string? title)
+    {
+        var card = new SectionCard(title) { Dock = DockStyle.Fill };
+        _fields.Controls.Add(card, 0, _fields.RowCount++);
+        _rows = card;
+        return card;
+    }
+
+    /// <summary>The card being filled (an untitled one if none has been started).</summary>
+    private TableLayoutPanel Rows => _rows ?? BeginCard(null);
 
     /// <summary>Public settable config properties of a settings/profile/action class, in a sensible order.</summary>
     private static IEnumerable<(PropertyInfo Prop, string Key)> ConfigProperties(Type t)
@@ -840,61 +1026,66 @@ internal sealed class ConfigForm : Form
 
     /// <param name="scope">Catalog scope for labels and help: the step type, "profile", "dcs" or "general".</param>
     /// <param name="ensure">Creates the object if it's missing (e.g. no "general" yet) and returns its path.</param>
-    private void AddFields(Type t, string scope, JPath objectPath, Func<JPath>? ensure)
+    /// <param name="afterFirstCard">Adds more rows to the first card (admin tasks for a program or service).</param>
+    private void AddFields(Type t, string scope, JPath objectPath, Func<JPath>? ensure, Action? afterFirstCard = null)
     {
         object? defaults = null;
         try { defaults = Activator.CreateInstance(t); } catch { }
         var props = ConfigProperties(t).ToList();
+        var isStep = typeof(ActionBase).IsAssignableFrom(t);
         _fieldsPath = objectPath;
 
         string? Effective(string key) => EffectiveValue(objectPath, props, defaults, key);
         bool HasProblem(string key) => _problems.Any(p => p.Key != null && p.Path != null && p.Path.Equals(objectPath) &&
                                                           string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase));
 
-        // The main fields: the type's key fields plus anything already set (or with a problem). The rest sit behind
-        // "More settings". Fields that don't apply to the item as it's set up (a close task for a program that's
-        // never closed…) are hidden, and appear as soon as they apply.
+        // Each field (or choice) with its card, and whether it shows without "More settings": the type's key fields,
+        // anything already set, anything with a problem. Fields that don't apply to the item as it's set up (a close
+        // task for a program that's never closed…) are hidden, and appear as soon as they apply.
         var obj = _doc.Find(objectPath) as JObject;
         var choices = FieldCatalog.ChoicesFor(scope);
         var shownChoices = new HashSet<Choice>();
-        var main = new List<Action>();
-        var more = new List<Action>();
+        var items = new List<(string Section, bool Main, Action Add)>();
         var moreCount = 0;
         foreach (var (prop, key) in props)
         {
+            if (isStep && key == "enabled") continue; // it's in the header
+            var section = FieldCatalog.SectionOf(scope, key, isStep);
             if (choices.FirstOrDefault(c => c.Keys.Contains(key, StringComparer.OrdinalIgnoreCase)) is { } choice)
             {
                 if (!shownChoices.Add(choice)) continue;
                 var choiceIsMain = choice.Key || choice.Keys.Any(k => obj?[k] != null || HasProblem(k));
                 Action addChoice = () => AddChoice(choice, objectPath, ensure, Effective);
-                if (choiceIsMain) main.Add(addChoice);
-                else
-                {
-                    more.Add(addChoice);
-                    moreCount++;
-                }
+                items.Add((section, choiceIsMain, addChoice));
+                if (!choiceIsMain) moreCount++;
                 continue;
             }
 
             var meta = FieldCatalog.Get(scope, key);
             var rule = FieldCatalog.AppliesWhen(scope, key);
             Func<bool>? applies = rule is null ? null : () => rule(Effective) || HasProblem(key);
+            var isMain = meta.Key || HasProblem(key) || obj?[key] != null;
             Action addField = () => AddField(scope, prop, key, meta, objectPath, ensure, defaults, applies);
-            if (meta.Key || HasProblem(key) || obj?[key] != null) main.Add(addField);
-            else
-            {
-                more.Add(addField);
-                if (applies?.Invoke() ?? true) moreCount++;
-            }
+            items.Add((section, isMain, addField));
+            if (!isMain && (applies?.Invoke() ?? true)) moreCount++;
         }
 
-        foreach (var add in main) add();
-        if (more.Count == 0 || (moreCount == 0 && !_showAllFields)) return;
+        var first = true;
+        foreach (var title in FieldCatalog.SectionTitles(scope, isStep))
+        {
+            var shown = items.Where(i => i.Section == title && (i.Main || _showAllFields)).ToList();
+            if (shown.Count == 0 && !(first && afterFirstCard != null)) continue;
+            BeginCard(title);
+            foreach (var item in shown) item.Add();
+            if (first) afterFirstCard?.Invoke();
+            first = false;
+        }
 
+        if (!items.Any(i => !i.Main) || (moreCount == 0 && !_showAllFields)) return;
         var toggle = new LinkLabel
         {
             Text = _showAllFields ? "▾ Fewer settings" : $"▸ More settings ({moreCount})",
-            AutoSize = true, Margin = new Padding(3, 10, 3, 6),
+            AutoSize = true, Margin = new Padding(3, 0, 3, 6),
         };
         toggle.LinkClicked += (_, _) =>
         {
@@ -902,11 +1093,7 @@ internal sealed class ConfigForm : Form
             _showAllFields = !_showAllFields;
             ShowSelected();
         };
-        _fields.Controls.Add(toggle, 0, _fields.RowCount);
-        _fields.SetColumnSpan(toggle, 2);
-        _fields.RowCount++;
-        if (_showAllFields)
-            foreach (var add in more) add();
+        _fields.Controls.Add(toggle, 0, _fields.RowCount++);
     }
 
     /// <summary>A key's value in effect, as text: what the item sets, or else its default ("true", "ifStarted", "10"…).</summary>
@@ -947,10 +1134,11 @@ internal sealed class ConfigForm : Form
             foreach (var (k, json) in choice.Options[i].Writes) d.SetProperty(path, k, json);
         }));
         var label = FieldLabel(choice.Label, top: 5);
-        panel.Anchor = AnchorStyles.Left;
-        var row = _fields.RowCount++;
-        _fields.Controls.Add(label, 0, row);
-        _fields.Controls.Add(panel, 1, row);
+        panel.Anchor = panel is TableLayoutPanel ? AnchorStyles.Left | AnchorStyles.Right : AnchorStyles.Left;
+        var rows = Rows;
+        var row = rows.RowCount++;
+        rows.Controls.Add(label, 0, row);
+        rows.Controls.Add(panel, 1, row);
         Register(choice.Keys.ToArray(), label, panel, buttons[selected], choice.Help, new Control[] { label, panel }, null);
     }
 
@@ -960,15 +1148,18 @@ internal sealed class ConfigForm : Form
         var current = (_doc.Find(objectPath) as JObject)?[key];
         var def = defaults is null ? null : SafeGet(prop, defaults);
         var tip = (meta.Help.Length > 0 ? meta.Help + "\n\n" : "") + $"{key}: {DescribeType(prop.PropertyType, def)}";
-        var row = _fields.RowCount++;
+        var rows = Rows;
+        var row = rows.RowCount++;
 
         if (prop.PropertyType == typeof(bool))
         {
-            // On/off: a checkbox showing the value in effect. Going back to the default removes the key.
+            // On/off: a checkbox showing the value in effect, its description beside or under it.
+            // Going back to the default removes the key.
             var box = CreateCheckBox(meta.Label, current, def is true, json => WriteKey(objectPath, ensure, key, json));
-            box.Anchor = AnchorStyles.Left;
+            box.Hint = FieldCatalog.Describe(scope, key);
+            box.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             box.Margin = new Padding(3, 5, 3, 5);
-            _fields.Controls.Add(box, 1, row);
+            rows.Controls.Add(box, 1, row);
             Register(new[] { key }, box, box, box, tip, new Control[] { box }, applies);
             return;
         }
@@ -982,14 +1173,23 @@ internal sealed class ConfigForm : Form
             ("group", "ref") => CreateGroupPicker(objectPath, key, current),
             _ => CreateEditor(scope, prop.PropertyType, key, current, def, objectPath, ensure),
         };
-        var isList = parts.Target is RadioButton or CheckBox; // radio buttons or a list of checkboxes
+        var isList = parts.Target is RadioButton or CheckBox; // radio buttons or a list of checkboxes: their options explain themselves
         var text = FieldCatalog.UnitFor(key) is null ? meta.Label : FieldCatalog.WithoutUnit(meta.Label);
         var label = FieldLabel(text, top: isList ? 5 : 7);
         if (!isList) parts.Editor.Margin = new Padding(3, 4, 3, 4);
         parts.Editor.Anchor = parts.Stretch ? AnchorStyles.Left | AnchorStyles.Right : AnchorStyles.Left;
-        _fields.Controls.Add(label, 0, row);
-        _fields.Controls.Add(parts.Editor, 1, row);
-        Register(new[] { key }, label, parts.Editor, parts.Target, tip, new Control[] { label, parts.Editor }, applies);
+        rows.Controls.Add(label, 0, row);
+        rows.Controls.Add(parts.Editor, 1, row);
+        var cells = new List<Control> { label, parts.Editor };
+
+        var description = isList ? "" : FieldCatalog.Describe(scope, key);
+        if (description.Length > 0)
+        {
+            var note = new HintLabel { Text = description, MaximumSize = new Size(560, 0), Anchor = AnchorStyles.Left, Margin = new Padding(3, 0, 3, 8) };
+            rows.Controls.Add(note, 1, rows.RowCount++);
+            cells.Add(note);
+        }
+        Register(new[] { key }, label, parts.Editor, parts.Target, tip, cells.ToArray(), applies);
     }
 
     private static EditorParts Whole(Control c) => new(c, c);
@@ -1128,9 +1328,9 @@ internal sealed class ConfigForm : Form
     }
 
     /// <summary>A checkbox for an on/off key: ticked when it's on (set, or by default). Going back to the default removes the key.</summary>
-    private static CheckBox CreateCheckBox(string text, JNode? current, bool def, Func<string?, bool> write)
+    private static OptionCheck CreateCheckBox(string text, JNode? current, bool def, Func<string?, bool> write)
     {
-        var box = new CheckBox { Text = text, AutoSize = true };
+        var box = new OptionCheck { Text = text };
         box.CheckState = current switch
         {
             null => def ? CheckState.Checked : CheckState.Unchecked,
@@ -1172,12 +1372,13 @@ internal sealed class ConfigForm : Form
             var isDefault = value.Length == 0 || string.Equals(value, defaultValue, StringComparison.OrdinalIgnoreCase);
             write(isDefault ? null : isBool ? value : JsoncDocument.Quote(value));
         });
-        return new EditorParts(panel, buttons[selected], Stretch: false);
+        return new EditorParts(panel, buttons[selected], Stretch: panel is TableLayoutPanel);
     }
 
     /// <summary>
-    /// One radio button per option, with an optional grey hint after each. They share one parent, so they work as a
-    /// group (arrow keys included): in a row when they're short, otherwise one per line with the hints lined up.
+    /// One radio button per option, each with an optional grey hint after it (or under it, if there's no room).
+    /// They share one parent, so they work as a group, arrow keys included: in a row when they're short, otherwise
+    /// one per line.
     /// </summary>
     private (Control Panel, RadioButton[] Buttons) CreateRadioPanel(IReadOnlyList<(string Label, string? Hint)> options, int selected, Action<int> onSelect)
     {
@@ -1189,14 +1390,8 @@ internal sealed class ConfigForm : Form
             var flow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0, 1, 0, 1) };
             for (var i = 0; i < options.Count; i++)
             {
-                buttons[i] = new RadioButton { Text = options[i].Label, AutoSize = true, Margin = new Padding(3, 3, options[i].Hint is null ? 14 : 0, 3) };
+                buttons[i] = new OptionButton { Text = options[i].Label, Hint = options[i].Hint ?? "", Margin = new Padding(3, 4, 20, 4) };
                 flow.Controls.Add(buttons[i]);
-                if (options[i].Hint is { } hint)
-                {
-                    var h = Hint(hint, buttons[i]);
-                    h.Margin = new Padding(0, 5, 14, 3);
-                    flow.Controls.Add(h);
-                }
             }
             panel = flow;
         }
@@ -1204,15 +1399,17 @@ internal sealed class ConfigForm : Form
         {
             var table = new TableLayoutPanel
             {
-                ColumnCount = 2, RowCount = options.Count, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 1, 0, 1),
+                ColumnCount = 1, RowCount = options.Count, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 1, 0, 1),
             };
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             for (var i = 0; i < options.Count; i++)
             {
-                buttons[i] = new RadioButton { Text = options[i].Label, AutoSize = true, Margin = new Padding(3, 2, 8, 2) };
+                buttons[i] = new OptionButton
+                {
+                    Text = options[i].Label, Hint = options[i].Hint ?? "", Margin = new Padding(3, 3, 3, 3),
+                    Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                };
                 table.Controls.Add(buttons[i], 0, i);
-                if (options[i].Hint is { } hint) table.Controls.Add(Hint(hint, buttons[i]), 1, i);
             }
             panel = table;
         }
@@ -1224,19 +1421,6 @@ internal sealed class ConfigForm : Form
             button.CheckedChanged += (_, _) => { if (button.Checked) onSelect(index); };
         }
         return (panel, buttons);
-    }
-
-    /// <summary>Grey text after an option; clicking it picks the option.</summary>
-    private static HintLabel Hint(string text, ButtonBase target)
-    {
-        var hint = new HintLabel { Text = text, Margin = new Padding(0, 4, 3, 0) };
-        hint.Click += (_, _) =>
-        {
-            if (target is RadioButton radio) radio.Checked = true;
-            else if (target is CheckBox check) check.Checked = !check.Checked;
-            target.Focus();
-        };
-        return hint;
     }
 
     /// <summary>
@@ -1254,22 +1438,21 @@ internal sealed class ConfigForm : Form
 
         var table = new TableLayoutPanel
         {
-            ColumnCount = 2, RowCount = names.Count, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 1, 0, 1),
+            ColumnCount = 1, RowCount = names.Count, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 1, 0, 1),
         };
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var boxes = new List<CheckBox>();
         for (var i = 0; i < names.Count; i++)
         {
             var text = FieldCatalog.OptionFor(scope, key, names[i]);
-            var box = new CheckBox
+            var box = new OptionCheck
             {
-                Text = text?.Label ?? FieldCatalog.LabelFromKey(names[i]), AutoSize = true, Margin = new Padding(3, 2, 8, 2),
+                Text = text?.Label ?? FieldCatalog.LabelFromKey(names[i]), Hint = text?.Hint ?? "", Margin = new Padding(3, 3, 3, 3),
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
                 Checked = chosen.Contains(names[i], StringComparer.OrdinalIgnoreCase),
             };
             boxes.Add(box);
             table.Controls.Add(box, 0, i);
-            if (text?.Hint is { } hint) table.Controls.Add(Hint(hint, box), 1, i);
         }
         foreach (var box in boxes)
         {
@@ -1287,7 +1470,7 @@ internal sealed class ConfigForm : Form
                 write(same ? null : "[" + string.Join(", ", picked.Select(JsoncDocument.Quote)) + "]");
             };
         }
-        return new EditorParts(table, boxes[0], Stretch: false);
+        return new EditorParts(table, boxes[0]);
     }
 
     /// <summary>
@@ -2436,8 +2619,9 @@ internal sealed class ConfigForm : Form
     {
         _status.Text = text;
         _status.LinkArea = error ? new LinkArea(0, text.Length) : new LinkArea(0, 0);
-        _status.LinkColor = error ? Color.Firebrick : SystemColors.ControlText;
-        _status.ForeColor = error ? Color.Firebrick : Color.ForestGreen;
+        _status.LinkColor = error ? Theme.Danger : Theme.Text;
+        _status.ActiveLinkColor = _status.LinkColor;
+        _status.ForeColor = error ? Theme.Danger : Theme.Success;
         if (!error) _statusDetail = "";
         else _statusDetail = text;
     }
@@ -2449,6 +2633,15 @@ internal sealed class ConfigForm : Form
         _redoButton.Enabled = _redo.Count > 0;
         _save.Enabled = IsDirty;
         _revert.Enabled = IsDirty;
+        // Save is the accent-coloured button while there's something to save, a plain one otherwise.
+        var role = IsDirty ? "primary" : null;
+        if (!Equals(_save.Tag, role))
+        {
+            _save.Tag = role;
+            Theme.Restyle(_save);
+        }
+        SyncHeader();
+        PreviewTheme();
     }
 
     private bool Confirm(string text) =>
@@ -2475,6 +2668,7 @@ internal sealed class ConfigForm : Form
         f.Controls.Add(layout);
         f.AcceptButton = ok;
         f.CancelButton = cancel;
+        Theme.Apply(f);
         return f.ShowDialog(this) == DialogResult.OK ? box.Text.Trim() : null;
     }
 

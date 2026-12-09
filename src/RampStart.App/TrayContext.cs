@@ -36,6 +36,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         _menu = new ContextMenuStrip(); // creating a Control installs the WinForms SynchronizationContext
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        Theme.Initialize(); // menus and windows follow the theme set in the config (or Windows)
         _menu.Opening += (_, _) => RebuildMenu();
 
         foreach (var s in Enum.GetValues<SessionState>())
@@ -196,6 +197,7 @@ internal sealed class TrayContext : ApplicationContext
         try
         {
             _config = ConfigLoader.Load(_configPath);
+            Theme.SetMode(_config.General.Theme);
             Log.Info($"Config changed on disk; reloaded ({_config.Profiles.Count} profiles)");
             Balloon("Config reloaded", "Picked up changes to rampstart.jsonc.", false);
         }
@@ -213,6 +215,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             if (!File.Exists(_configPath)) CreateConfigFromSample();
             _config = ConfigLoader.Load(_configPath);
+            Theme.SetMode(_config.General.Theme);
             Log.Info($"Loaded config {_configPath} ({_config.Profiles.Count} profiles)");
             if (showSuccess) Balloon("Config reloaded", string.Join(", ", _config.Profiles.Select(p => p.Name)), false);
             return true;
@@ -256,7 +259,12 @@ internal sealed class TrayContext : ApplicationContext
                 OpenFile(_configPath);
             return;
         }
-        _configForm.FormClosed += (_, _) => _configForm = null;
+        _configForm.FormClosed += (_, _) =>
+        {
+            _configForm = null;
+            // The editor previews a theme as you pick it; closing without saving puts the saved one back.
+            Theme.SetMode(_config?.General.Theme ?? ThemeMode.System);
+        };
         _configForm.Show();
         _configForm.Activate();
     }
@@ -351,7 +359,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _menu.Items.Add(new ToolStripLabel("⚠ Running as administrator")
             {
-                ForeColor = Color.Firebrick,
+                ForeColor = Theme.Danger,
                 Font = new Font(_menu.Font, FontStyle.Bold),
                 ToolTipText = "Everything RampStart starts runs as administrator. Exit and start RampStart normally.",
             });
@@ -396,7 +404,7 @@ internal sealed class TrayContext : ApplicationContext
         }
         else
         {
-            _menu.Items.Add(new ToolStripLabel("Config has errors") { ForeColor = Color.Firebrick });
+            _menu.Items.Add(new ToolStripLabel("Config has errors") { ForeColor = Theme.Danger });
         }
 
         var pending = busy ? null : SessionJournal.LoadPending();

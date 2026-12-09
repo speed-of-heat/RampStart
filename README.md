@@ -78,13 +78,17 @@ See [docs/config-reference.md](docs/config-reference.md).
 The file is JSON with comments and trailing commas. **Unknown keys are errors**, so a typo is reported with its line number instead of being silently ignored.
 
 **Edit config…** opens a structured editor: settings, groups and profiles in a tree on the left, the
-selected item's settings on the right. Each step shows its main settings and anything you've set;
-the rest are under **More settings**. On/off settings are checkboxes and choices are radio buttons in
+selected item's settings on the right, grouped on cards with a line of description under each. Each
+step shows its main settings and anything you've set; the rest are under **More settings**. On/off settings are checkboxes and choices are radio buttons in
 plain English, with the default marked; going back to a default removes the line from the file.
 Settings that don't apply to a step as it's set up (a close task for a program that's never closed)
 stay hidden until they do. Paths have **Browse…** and say whether the file is there. Hover a setting
 for help, or click **Help** (F1) for the full reference. Right-click a step › **Test this step now**
-(Ctrl+T) runs it on its own and offers to put back what it changed. **+ Add** adds a step, group or profile; right-click in the tree to duplicate, disable,
+(Ctrl+T) runs it on its own and offers to put back what it changed; **Test** and **Enabled** are also
+at the top of each step.
+
+RampStart's windows and tray menu are light or dark: **Settings › General › Theme** follows Windows'
+app mode by default, or is always light or always dark. You see a new theme as you pick it; Save keeps it. **+ Add** adds a step, group or profile; right-click in the tree to duplicate, disable,
 move, rename or delete; drag steps to reorder them or move them between groups and phases. It edits
 the file's text in place, so your comments and layout are kept. It checks the config as you go and
 won't save one RampStart couldn't load; the old file is backed up first. Ctrl+Z / Ctrl+Y undo and
@@ -161,8 +165,8 @@ The two tools fit together: add it as a `launch` action if you want its scan or 
   - lists (processes) edited as lists, not JSON (roles: done, as checkboxes)
   - ~~on/off settings as checkboxes, choices as radio buttons in plain English, settings that don't apply
     hidden, Browse and a found/not found check on paths~~ (done)
-  - themes: light, dark, or follow Windows
-  - a cleaner look: grouped sections, a description under each setting, icons in the tree, a flat toolbar
+  - ~~themes: light, dark, or follow Windows~~ (done: Settings › General › Theme)
+  - ~~a cleaner look: grouped sections, a description under each setting, icons in the tree, a flat toolbar~~ (done)
   - ~~show problems next to the field they belong to~~ (done: red field labels, click the status line to jump there)
   - new steps start with their required fields filled from a picker (e.g. a running app for "stop")
   - ~~a test button per step~~ (done: right-click › Test this step now, Ctrl+T)

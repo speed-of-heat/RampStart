@@ -148,7 +148,50 @@ internal sealed class ScanForm : Form
         Controls.Add(hint);
         Controls.Add(bottom);
 
+        // Column headers: native in the light theme, drawn in the dark one (the native header stays light).
+        _list.DrawColumnHeader += (_, e) =>
+        {
+            if (!Theme.IsDark) { e.DrawDefault = true; return; }
+            var p = Theme.Current;
+            using (var back = new SolidBrush(p.Card)) e.Graphics.FillRectangle(back, e.Bounds);
+            using (var pen = new Pen(p.Border))
+            {
+                e.Graphics.DrawLine(pen, e.Bounds.Right - 1, e.Bounds.Top + 4, e.Bounds.Right - 1, e.Bounds.Bottom - 5);
+                e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+            }
+            var align = e.Header?.TextAlign switch
+            {
+                HorizontalAlignment.Right => TextFormatFlags.Right,
+                HorizontalAlignment.Center => TextFormatFlags.HorizontalCenter,
+                _ => TextFormatFlags.Left,
+            };
+            TextRenderer.DrawText(e.Graphics, e.Header?.Text, e.Font, Rectangle.Inflate(e.Bounds, -6, 0), p.Text,
+                align | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+        _list.DrawItem += (_, e) => e.DrawDefault = true;
+        _list.DrawSubItem += (_, e) => e.DrawDefault = true;
+        ApplyTheme();
+        Theme.Changed += OnThemeChanged;
+        FormClosed += (_, _) => Theme.Changed -= OnThemeChanged;
+
         Shown += async (_, _) => await ScanAsync();
+    }
+
+    private void OnThemeChanged()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        BeginInvoke(new Action(() =>
+        {
+            ApplyTheme();
+            Populate(); // greyed rows take the new colour
+        }));
+    }
+
+    private void ApplyTheme()
+    {
+        Theme.Apply(this);
+        _list.OwnerDraw = Theme.IsDark;
+        _list.Invalidate();
     }
 
     private async Task ScanAsync()
@@ -254,7 +297,7 @@ internal sealed class ScanForm : Form
                 Tag = row,
                 ToolTipText = e.Closable ? e.Path ?? e.Name : $"{e.Path}\nShared runtime: closes with the app that uses it.",
             };
-            if (!CanTick(row)) item.ForeColor = SystemColors.GrayText;
+            if (!CanTick(row)) item.ForeColor = Theme.Muted;
             if (ticked.Contains(e.Name) && CanTick(row)) item.Checked = true;
             _list.Items.Add(item);
 
@@ -274,7 +317,7 @@ internal sealed class ScanForm : Form
                 })
                 {
                     Tag = new Row(h, true),
-                    ForeColor = SystemColors.GrayText,
+                    ForeColor = Theme.Muted,
                     ToolTipText = $"{h.Path}\nPart of {e.DisplayName}: closes and restarts with it.",
                 });
             }

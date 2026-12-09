@@ -38,12 +38,17 @@ public sealed class DcsSettings
     public int ExitGraceSeconds { get; set; } = 10;
 }
 
+/// <summary>Light or dark windows, or follow the Windows setting.</summary>
+public enum ThemeMode { System, Light, Dark }
+
 public sealed class GeneralSettings
 {
     /// <summary>Tray balloon notifications for phase changes.</summary>
     public bool Notifications { get; set; } = true;
     /// <summary>Show a small always-on-top window listing pre-flight and post-flight steps as they run.</summary>
     public bool ProgressWindow { get; set; } = true;
+    /// <summary>RampStart's windows: follow Windows' app mode, or always light or dark.</summary>
+    public ThemeMode Theme { get; set; } = ThemeMode.System;
 }
 
 public sealed class Profile

@@ -24,14 +24,15 @@ internal sealed class ProgressForm : Form
 
     private const int VisibleSteps = 6;
 
-    private static readonly Color Back = Color.FromArgb(0x20, 0x20, 0x20);
-    private static readonly Color Fore = Color.FromArgb(0xF3, 0xF3, 0xF3);
-    private static readonly Color Dim = Color.FromArgb(0x9A, 0x9A, 0x9A);
-    private static readonly Color Track = Color.FromArgb(0x3A, 0x3A, 0x3A);
-    private static readonly Color Accent = Color.FromArgb(0x4C, 0xC2, 0xFF);
-    private static readonly Color Green = Color.FromArgb(0x6C, 0xCB, 0x5F);
-    private static readonly Color Amber = Color.FromArgb(0xFC, 0xE1, 0x00);
-    private static readonly Color Red = Color.FromArgb(0xFF, 0x99, 0xA4);
+    // Colours follow the light or dark theme.
+    private static Color Back => Theme.Current.Back;
+    private static Color Fore => Theme.Current.Text;
+    private static Color Dim => Theme.Current.Tertiary;
+    private static Color Track => Theme.Current.Track;
+    private static Color Accent => Theme.Current.Accent;
+    private static Color Green => Theme.Current.Success;
+    private static Color Amber => Theme.Current.Warning;
+    private static Color Red => Theme.Current.Danger;
 
     private readonly System.Windows.Forms.Timer _hideTimer = new();
     private ProgressUpdate? _update;
@@ -108,6 +109,7 @@ internal sealed class ProgressForm : Form
         else _hideTimer.Stop();
 
         Relayout();
+        if (BackColor != Back) BackColor = Back;
         if (!Visible) Show(); // SW_SHOWNOACTIVATE because of ShowWithoutActivation
         Invalidate();
     }

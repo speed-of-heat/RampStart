@@ -16,6 +16,9 @@ internal sealed record ChoiceOption(string Label, string? Hint, bool IsDefault, 
 internal sealed record Choice(string Label, string Help, IReadOnlyList<string> Keys, IReadOnlyList<ChoiceOption> Options,
                               Func<Func<string, string?>, int> Current, bool Key = false);
 
+/// <summary>A titled card of settings on an editor page.</summary>
+internal sealed record Section(string Title, string[] Keys);
+
 /// <summary>
 /// Labels and help for the config editor. Looked up as "type.key" (e.g. "stop.process"), then "key".
 /// Keys not listed still appear, with a label made from the key name.
@@ -152,6 +155,8 @@ internal static class FieldCatalog
         ["dcs.exitGraceSeconds"] = new("Exit grace (seconds)", "DCS must be gone this long before the flight counts as over (covers its own restarts).", Key: true),
         ["general.notifications"] = new("Notifications", "Tray balloons for phase changes. Warnings always show.", Key: true),
         ["general.progressWindow"] = new("Progress window", "Small window listing pre- and post-flight steps as they run.", Key: true),
+        ["general.theme"] = new("Theme", "Light or dark windows, or follow Windows' app mode (Settings › Personalisation › Colours). " +
+                                         "You see it as you pick; Save keeps it.", Key: true),
     };
 
     // ---- radio-button settings: how each value reads. Values are camelCase; "" is "not set" for optional ones.
@@ -232,6 +237,12 @@ internal static class FieldCatalog
             [""] = new("Leave it as it is"),
             ["true"] = new("Mute"),
             ["false"] = new("Unmute"),
+        },
+        ["general.theme"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["system"] = new("Follow Windows"),
+            ["light"] = new("Light"),
+            ["dark"] = new("Dark"),
         },
         ["audio.roles"] = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -321,6 +332,88 @@ internal static class FieldCatalog
     /// <summary>When a setting applies, or null if it always does.</summary>
     public static Func<Func<string, string?>, bool>? AppliesWhen(string scope, string key) =>
         Rules.TryGetValue($"{scope}.{key}", out var rule) ? rule : null;
+
+    // ---- sections: the cards a page's settings are grouped on, in order
+
+    private static readonly Dictionary<string, Section[]> SectionTable = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["launch"] = new[]
+        {
+            new Section("Program", new[] { "name", "path", "arguments", "workingDirectory", "processName", "via", "taskName", "window" }),
+            new Section("Starting it", new[] { "skipIfRunning", "restartIfRunning", "restartIfAudioChanged", "waitForStartSeconds", "waitAfterSeconds" }),
+            new Section("Closing it", new[] { "closeOnExit", "closeMethod", "closeTaskName", "closeTimeoutSeconds", "forceClose" }),
+        },
+        ["stop"] = new[]
+        {
+            new Section("Program", new[] { "name", "process", "processes", "method", "taskName", "timeoutSeconds", "force", "waitForIdleSeconds" }),
+            new Section("After the flight", new[] { "restore", "restorePath", "restoreArguments", "restoreTaskName", "restoreWindow" }),
+        },
+        ["run"] = new[]
+        {
+            new Section("Command", new[] { "name", "command", "arguments", "workingDirectory", "wait", "hidden", "timeoutSeconds", "expectedExitCode" }),
+            new Section("After the flight", new[] { "undoCommand", "undoArguments" }),
+        },
+        ["schtask"] = new[] { new Section("Scheduled task", new[] { "name", "taskName", "undoTaskName" }) },
+        ["service"] = new[] { new Section("Service", new[] { "name", "serviceName", "state", "disable", "restore", "timeoutSeconds" }) },
+        ["window"] = new[] { new Section("Windows", new[] { "name", "title", "match", "process", "operation", "waitSeconds" }) },
+        ["wait"] = new[] { new Section("Wait", new[] { "name", "seconds", "untilProcess", "untilWindow", "timeoutSeconds" }) },
+        ["optionsPreset"] = new[] { new Section("Options preset", new[] { "name", "preset", "presetFile", "operation" }) },
+        ["dcsUpdateCheck"] = new[] { new Section("Update check", new[] { "name", "onUpdate", "url" }) },
+        ["group"] = new[] { new Section("Group", new[] { "name", "ref" }) },
+        ["audio"] = new[]
+        {
+            new Section("Device", new[] { "name", "device", "flow", "setDefault", "roles", "waitSeconds" }),
+            new Section("Volume", new[] { "volume", "mute", "restore" }),
+        },
+        ["profile"] = new[]
+        {
+            new Section("Profile", new[] { "name", "description", "when", "dcsArguments", "autoRestore" }),
+            new Section("Audio", new[] { "playbackDevice", "microphoneDevice", "audioVolume", "restoreAudio" }),
+        },
+        ["dcs"] = new[]
+        {
+            new Section("DCS", new[] { "installPath", "executable", "arguments", "savedGames", "processName", "startTimeoutSeconds", "exitGraceSeconds" }),
+        },
+        ["general"] = new[]
+        {
+            new Section("Appearance", new[] { "theme" }),
+            new Section("While it runs", new[] { "notifications", "progressWindow" }),
+        },
+    };
+
+    /// <summary>The card with the settings every step has, shown last.</summary>
+    public const string StepSection = "When it runs";
+
+    /// <summary>A page's section titles in order ("" is an untitled card).</summary>
+    public static IReadOnlyList<string> SectionTitles(string scope, bool isStep)
+    {
+        var titles = SectionTable.TryGetValue(scope, out var sections) ? sections.Select(x => x.Title).ToList() : new List<string> { "" };
+        if (isStep) titles.Add(StepSection);
+        return titles;
+    }
+
+    /// <summary>The section a setting sits in.</summary>
+    public static string SectionOf(string scope, string key, bool isStep)
+    {
+        SectionTable.TryGetValue(scope, out var sections);
+        if (sections != null)
+            foreach (var section in sections)
+                if (section.Keys.Contains(key, StringComparer.OrdinalIgnoreCase)) return section.Title;
+        if (isStep && key is "description" or "when" or "delaySeconds" or "continueOnError" or "enabled") return StepSection;
+        return sections is { Length: > 0 } ? sections[0].Title : "";
+    }
+
+    /// <summary>Settings whose label says it all, or whose help doesn't fit on a line.</summary>
+    private static readonly HashSet<string> NoDescription = new(StringComparer.OrdinalIgnoreCase) { "name", "description", "arguments", "when" };
+
+    /// <summary>The line shown under a setting: the first sentence of its help.</summary>
+    public static string Describe(string scope, string key)
+    {
+        if (NoDescription.Contains(key)) return "";
+        var help = Get(scope, key).Help.Replace("\n", " ");
+        var end = help.IndexOf(". ", StringComparison.Ordinal);
+        return (end < 0 ? help : help[..(end + 1)]).Trim();
+    }
 
     /// <summary>The unit shown after a number field, if any.</summary>
     public static string? UnitFor(string key) =>
