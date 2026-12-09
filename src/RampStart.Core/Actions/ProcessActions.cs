@@ -97,6 +97,8 @@ public sealed class LaunchAction : ActionBase
         switch (Via)
         {
             case LaunchVia.ScheduledTask:
+                // RampStart's own admin tasks are checked against this step's Program before they're run.
+                await AppTasks.VerifyIfOursAsync(TaskName, string.IsNullOrWhiteSpace(Path) ? null : ctx.ExpandPath(Path), ctx.Token);
                 await ProcessHelper.RunScheduledTaskAsync(TaskName!, ctx.Token);
                 break;
             case LaunchVia.Shell:

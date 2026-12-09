@@ -60,6 +60,8 @@ internal static class Program
         // removes RampStart's four fixed tasks for one service, then exits: no tray, no pipe, no session.
         if (args.Length == 2 && args[0] is "--setup-service-tasks" or "--remove-service-tasks")
             return ServiceTaskHelper(args[0] == "--setup-service-tasks", args[1]);
+        if (args.Length == 2 && args[0] is "--setup-app-tasks" or "--remove-app-tasks")
+            return AppTaskHelper(args[0] == "--setup-app-tasks", args[1]);
 
         var opts = StartupOptions.Parse(args);
         ApplicationConfiguration.Initialize();
@@ -102,6 +104,36 @@ internal static class Program
 
         Application.Run(new TrayContext(opts));
         return 0;
+    }
+
+    /// <summary>
+    /// --setup-app-tasks "C:\…\App.exe" / --remove-app-tasks App.
+    /// Exit codes: 0 done, 2 not elevated, 3 bad program or name, 4 failed (see the log).
+    /// </summary>
+    private static int AppTaskHelper(bool create, string arg)
+    {
+        Log.Initialise();
+        if (!Environment.IsPrivilegedProcess)
+        {
+            Log.Warn($"App task setup for {arg}: not running as administrator");
+            return 2;
+        }
+        var problem = create ? AppTasks.CheckExe(arg) : AppTasks.IsValidName(arg) ? null : "not a valid name";
+        if (problem != null)
+        {
+            Log.Warn($"App task setup: {arg}: {problem}");
+            return 3;
+        }
+        try
+        {
+            if (create) AppTasks.Create(arg); else AppTasks.Remove(arg);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"App task setup for {arg} failed", ex);
+            return 4;
+        }
     }
 
     /// <summary>Exit codes: 0 done, 2 not elevated, 3 not a service on this PC, 4 failed (see the log).</summary>

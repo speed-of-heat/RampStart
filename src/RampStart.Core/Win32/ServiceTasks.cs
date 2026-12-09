@@ -279,16 +279,17 @@ public static class ServiceTasks
     /// The tasks' own permissions, set explicitly: Administrators and SYSTEM full control, this account
     /// read and run only, nobody else anything. So RampStart can run them but never change them.
     /// </summary>
-    private static string TaskSddl()
+    internal static string TaskSddl()
     {
         var sid = WindowsIdentity.GetCurrent().User?.Value ?? throw new InvalidOperationException("Can't read this account's SID");
         return $"D:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;FRFX;;;{sid})";
     }
 
-    private const int TASK_CREATE_OR_UPDATE = 6;
-    private const int TASK_LOGON_S4U = 2;
+    internal const int TASK_CREATE_OR_UPDATE = 6;
+    internal const int TASK_LOGON_S4U = 2;
+    internal const int TASK_LOGON_INTERACTIVE_TOKEN = 3;
 
-    private static dynamic Connect()
+    internal static dynamic Connect()
     {
         var type = Type.GetTypeFromProgID("Schedule.Service") ?? throw new InvalidOperationException("Task Scheduler isn't available");
         dynamic svc = Activator.CreateInstance(type)!;
@@ -296,7 +297,7 @@ public static class ServiceTasks
         return svc;
     }
 
-    private static dynamic GetOrCreateFolder()
+    internal static dynamic GetOrCreateFolder()
     {
         dynamic svc = Connect();
         try { return svc.GetFolder($"\\{Folder}"); }

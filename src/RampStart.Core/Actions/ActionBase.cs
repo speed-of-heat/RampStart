@@ -54,6 +54,7 @@ public abstract class ActionBase
         switch (method)
         {
             case CloseMethod.ScheduledTask:
+                await Win32.AppTasks.VerifyIfOursAsync(taskName, null, ct);
                 await Win32.ProcessHelper.RunScheduledTaskAsync(taskName!, ct);
                 if (!await Win32.ProcessHelper.WaitForExitAsync(processName, timeout, ct))
                     Log.Warn($"    {processName} still running {timeout.TotalSeconds:0}s after task \"{taskName}\"");

@@ -66,6 +66,9 @@ Every action takes these keys:
 `closeOnExit`: `never` | `ifStarted` | `always`,
 `closeMethod`: `graceful` | `kill` | `scheduledTask` (+`closeTaskName`) | `sessionEnd` (see `stop`), `closeTimeoutSeconds` (10), `forceClose`.
 
+#### Apps that must run as administrator
+Some apps have to run as administrator (VoiceAttack, for example), and RampStart doesn't. In **Edit config…**, select the app's start step, fill in **Program**, and click **Set up admin tasks…**: after one UAC prompt RampStart creates `app-NAME-start` (runs the program as you, with highest privileges, on your desktop, at normal priority) and `app-NAME-stop` (`taskkill` of your copies) in Task Scheduler › RampStart, and points the step at them (`via`/`taskName`, `closeMethod`/`closeTaskName`). Their permissions are set explicitly, and RampStart checks each against the step's Program before running it. If your account can write to the program's folder, the editor warns first: anything running as you could then replace the program and get admin rights through the task (true of a hand-made task too).
+
 ### `stop` – stop a program, optionally restoring it later
 `process` or `processes: []`,
 `method`: `graceful` (WM_CLOSE to its windows) | `kill` | `scheduledTask` (+`taskName`) | `sessionEnd`,

@@ -399,6 +399,7 @@ internal sealed class ConfigForm : Form
                     if (TypeRegistry.Actions.TryGetValue(type, out var t)) AddFields(t, type, info.Path, null);
                     else AddNote($"Unknown step type \"{type}\". Use Open as text to fix it.");
                     if (string.Equals(type, "service", StringComparison.OrdinalIgnoreCase)) AddServiceTasksRow(info.Path);
+                    if (string.Equals(type, "launch", StringComparison.OrdinalIgnoreCase)) AddAppTasksRow(info.Path);
                     break;
                 default:
                     var (title, note) = info?.Kind switch
@@ -494,6 +495,135 @@ internal sealed class ConfigForm : Form
                 RunHelper(create: false);
         };
         UpdateRow();
+
+        var panel = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 10, 0, 0), FlowDirection = FlowDirection.LeftToRight };
+        panel.Controls.AddRange(new Control[] { status, setUp, remove });
+        panel.SetFlowBreak(status, true);
+        _fields.Controls.Add(panel, 0, _fields.RowCount);
+        _fields.SetColumnSpan(panel, 2);
+        _fields.RowCount++;
+    }
+
+    /// <summary>
+    /// Run a copy of RampStart as administrator (UAC prompt) with the given arguments and wait for it.
+    /// Returns its exit code, or null if the UAC prompt was cancelled.
+    /// </summary>
+    private int? RunElevatedHelper(string arguments)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, arguments)
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+            });
+            if (p is null) return 4;
+            Cursor = Cursors.WaitCursor;
+            p.WaitForExit();
+            return p.ExitCode;
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            SetStatus("Cancelled at the UAC prompt; nothing changed.", error: true);
+            return null;
+        }
+        finally { Cursor = Cursors.Default; }
+    }
+
+    /// <summary>
+    /// Under a "start a program" step: for apps that must run as administrator (VoiceAttack…), create RampStart's
+    /// start and stop tasks for the step's Program through one UAC prompt, and point the step at them.
+    /// </summary>
+    private void AddAppTasksRow(JPath stepPath)
+    {
+        var startTask = (string proc) => AppTasks.TaskPath(proc, AppTasks.Op.Start);
+        var stopTask = (string proc) => AppTasks.TaskPath(proc, AppTasks.Op.Stop);
+        JObject? Step() => _doc.Find(stepPath) as JObject;
+        string? Exe()
+        {
+            var raw = Step()?.GetString("path");
+            return string.IsNullOrWhiteSpace(raw) ? null : ActionContext.Unquote(Environment.ExpandEnvironmentVariables(raw));
+        }
+        bool UsesOurTasks(string proc) =>
+            string.Equals(Step()?.GetString("taskName"), startTask(proc), StringComparison.OrdinalIgnoreCase);
+
+        var exe = Exe();
+        var name = exe is null ? null : AppTasks.ProcessNameOf(exe);
+        var exists = name != null && AppTasks.IsValidName(name) && AppTasks.Exist(name);
+        var inUse = exists && UsesOurTasks(name!);
+
+        var status = new Label { AutoSize = true, MaximumSize = new Size(620, 0), Margin = new Padding(3, 12, 3, 3) };
+        var setUp = new Button { AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+        var remove = new LinkLabel { Text = "Remove admin tasks", AutoSize = true, Margin = new Padding(10, 11, 3, 3), Visible = exists };
+        if (inUse)
+        {
+            status.Text = $"✓ Started and closed as administrator through RampStart's admin tasks for {name} (Task Scheduler › RampStart).";
+            status.ForeColor = Color.ForestGreen;
+            setUp.Text = "Set up again…";
+        }
+        else
+        {
+            status.Text = "Does this app have to run as administrator? RampStart can start and close it through two admin tasks " +
+                          "it creates for the Program above (one UAC prompt).";
+            status.ForeColor = SystemColors.GrayText;
+            setUp.Text = exists ? "Use its admin tasks" : "Set up admin tasks…";
+        }
+
+        void PointStepAtTasks(string n) => ApplyEdit(d =>
+        {
+            d.SetProperty(stepPath, "via", JsoncDocument.Quote("scheduledTask"));
+            d.SetProperty(stepPath, "taskName", JsoncDocument.Quote(startTask(n)));
+            d.SetProperty(stepPath, "closeMethod", JsoncDocument.Quote("scheduledTask"));
+            d.SetProperty(stepPath, "closeTaskName", JsoncDocument.Quote(stopTask(n)));
+        });
+
+        setUp.Click += (_, _) =>
+        {
+            CommitPending();
+            var path = Exe();
+            if (AppTasks.CheckExe(path) is { } problem) { SetStatus($"Can't set up admin tasks: {problem}.", error: true); return; }
+            var n = AppTasks.ProcessNameOf(path!);
+            if (!(AppTasks.Exist(n) && !UsesOurTasks(n) && setUp.Text == "Use its admin tasks"))
+            {
+                var writable = AppTasks.FolderIsWritable(path!);
+                var warning = writable
+                    ? $"\n\nNote: your account can write to {Path.GetDirectoryName(path)}. Anything running as you could replace " +
+                      $"{Path.GetFileName(path)} there and so get administrator rights through this task. That's true of any task " +
+                      "that starts it as administrator, including one made by hand; installing the app under Program Files avoids it."
+                    : "";
+                if (!Confirm($"Create admin tasks for {n}?\n\nStart: runs {path} as administrator, on your desktop.\n" +
+                             $"Close: ends your copies of {n}.exe.\n\nWindows will ask for administrator approval once.{warning}"))
+                    return;
+                var code = RunElevatedHelper($"--setup-app-tasks \"{path}\"");
+                if (code is null) return;
+                if (code != 0)
+                {
+                    SetStatus($"Couldn't set up the admin tasks (code {code}). The log has the details.", error: true);
+                    return;
+                }
+            }
+            PointStepAtTasks(n);
+            SetStatus($"Admin tasks for {n} set up; the step now uses them. Save to keep the change.", error: false);
+            BeginInvoke(new Action(ShowSelected));
+        };
+
+        remove.LinkClicked += (_, _) =>
+        {
+            CommitPending();
+            var path = Exe();
+            if (path is null) return;
+            var n = AppTasks.ProcessNameOf(path);
+            if (!Confirm($"Remove RampStart's admin tasks for {n}? The step goes back to starting and closing it directly.")) return;
+            var code = RunElevatedHelper($"--remove-app-tasks \"{n}\"");
+            if (code is null) return;
+            if (UsesOurTasks(n))
+                ApplyEdit(d =>
+                {
+                    foreach (var key in new[] { "via", "taskName", "closeMethod", "closeTaskName" }) d.SetProperty(stepPath, key, null);
+                });
+            SetStatus(code == 0 ? $"Admin tasks for {n} removed." : $"Couldn't remove the admin tasks (code {code}). The log has the details.", error: code != 0);
+            BeginInvoke(new Action(ShowSelected));
+        };
 
         var panel = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 10, 0, 0), FlowDirection = FlowDirection.LeftToRight };
         panel.Controls.AddRange(new Control[] { status, setUp, remove });
