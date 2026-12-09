@@ -246,7 +246,7 @@ internal sealed class TrayContext : ApplicationContext
         }
         try
         {
-            _configForm = new ConfigForm(_configPath, () => LoadConfig(showSuccess: false), OpenFile);
+            _configForm = new ConfigForm(_configPath, () => LoadConfig(showSuccess: false), OpenFile, () => _runner.IsBusy);
         }
         catch (Exception ex)
         {

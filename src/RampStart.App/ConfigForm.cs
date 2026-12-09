@@ -33,6 +33,8 @@ internal sealed class ConfigForm : Form
     private readonly string _path;
     private readonly Action _onSaved;
     private readonly Action<string> _openFile;
+    private readonly Func<bool> _sessionRunning;
+    private bool _testing;
 
     private JsoncDocument _doc;
     private string _savedText;
@@ -93,11 +95,12 @@ internal sealed class ConfigForm : Form
 
     private static readonly Lazy<string> Reference = new(LoadReference);
 
-    public ConfigForm(string path, Action onSaved, Action<string> openFile)
+    public ConfigForm(string path, Action onSaved, Action<string> openFile, Func<bool> sessionRunning)
     {
         _path = path;
         _onSaved = onSaved;
         _openFile = openFile;
+        _sessionRunning = sessionRunning;
         _savedText = File.ReadAllText(path);
         _savedStampUtc = File.GetLastWriteTimeUtc(path);
         _doc = new JsoncDocument(_savedText); // throws JsoncException if the file can't be parsed
@@ -631,6 +634,132 @@ internal sealed class ConfigForm : Form
         _fields.Controls.Add(panel, 0, _fields.RowCount);
         _fields.SetColumnSpan(panel, 2);
         _fields.RowCount++;
+    }
+
+    /// <summary>
+    /// Run the selected step once, on its own, with the config as it is in the editor (saved or not).
+    /// Anything it would normally undo after a flight is kept in a journal that's never written to disk,
+    /// and the user is offered to put it back straight away.
+    /// </summary>
+    private async Task TestSelectedAsync()
+    {
+        CommitPending();
+        if (_testing || Selected is not { Kind: NodeKind.Action } info) return;
+        if (_sessionRunning())
+        {
+            MessageBox.Show(this, "A session is running. Test steps once it has ended.", "RampStart config", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        RampConfig cfg;
+        try { cfg = ConfigLoader.LoadText(_doc.Text); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Fix the config first:\n\n{ex.Message}", "RampStart config", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        var found = FindAction(cfg, info.Path);
+        if (found is null)
+        {
+            SetStatus("Couldn't find that step in the config.", error: true);
+            return;
+        }
+        var (action, profile, phase) = found.Value;
+
+        var label = action.DisplayName;
+        if (!Confirm($"Run \"{label}\" now?\n\nIt does exactly what the step does in a flight. Its \"Only when\" condition " +
+                     "and delay are ignored. If it changes something RampStart would put back after a flight, you can put it back " +
+                     "straight away afterwards."))
+            return;
+
+        var journal = new SessionJournal { InMemory = true, Profile = profile.Name };
+        // Steps that wait (for a window, for DCS to exit…) give up after two minutes in a test.
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ctx = new ActionContext(cfg, profile, journal, cts.Token) { Phase = phase };
+        var lines = new List<string>();
+        void Capture(LogLevel level, string line) { lock (lines) lines.Add(line); }
+
+        _testing = true;
+        UseWaitCursor = true;
+        SetStatus($"Testing \"{label}\"…", error: false);
+        Exception? failure = null;
+        Log.Written += Capture;
+        try
+        {
+            Log.Info($"=== Testing step from the editor: {label} ===");
+            await Task.Run(() => action.ExecuteAsync(ctx));
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            failure = new TimeoutException("still waiting after two minutes, so the test stopped");
+            Log.Warn($"    test of {label} stopped after two minutes");
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+            Log.Error($"    test of {label} failed", ex);
+        }
+        finally
+        {
+            Log.Written -= Capture;
+            UseWaitCursor = false;
+            _testing = false;
+        }
+
+        string output;
+        lock (lines) output = string.Join("\n", lines.Skip(1).TakeLast(15).Select(l => l.Length > 13 ? l[13..] : l));
+        var verdict = failure is null ? $"✓ \"{label}\" ran without errors." : $"✗ \"{label}\" failed: {failure.Message}";
+        SetStatus(verdict, error: failure != null);
+
+        if (journal.IsEmpty)
+        {
+            MessageBox.Show(this, $"{verdict}\n\n{output}", "RampStart – step test",
+                MessageBoxButtons.OK, failure is null ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            return;
+        }
+        var undo = string.Join("\n", journal.Items.AsEnumerable().Reverse().Select(i => $"  • {ProgressTracker.Capitalise(i.Label)}"));
+        if (MessageBox.Show(this, $"{verdict}\n\n{output}\n\nPut back what it changed now? (this also tests the undo)\n{undo}",
+                "RampStart – step test", MessageBoxButtons.YesNo, failure is null ? MessageBoxIcon.Question : MessageBoxIcon.Warning) != DialogResult.Yes)
+            return;
+
+        UseWaitCursor = true;
+        try
+        {
+            lines.Clear();
+            Log.Written += Capture;
+            await Task.Run(() => SessionRunner.RestoreAsync(journal));
+        }
+        finally
+        {
+            Log.Written -= Capture;
+            UseWaitCursor = false;
+        }
+        lock (lines) output = string.Join("\n", lines.Select(l => l.Length > 13 ? l[13..] : l));
+        var failed = lines.Any(l => l.Contains("[ERROR]") || l.Contains("[WARN ]"));
+        MessageBox.Show(this, $"{(failed ? "Put back, with problems:" : "✓ Put back.")}\n\n{output}", "RampStart – step test",
+            MessageBoxButtons.OK, failed ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+    }
+
+    /// <summary>The step at a tree path in a loaded config, with the profile and phase to run it under.</summary>
+    private static (ActionBase Action, Profile Profile, FlightPhase Phase)? FindAction(RampConfig cfg, JPath path)
+    {
+        var s = path.Segments;
+        if (cfg.Profiles.Count == 0) return null;
+        if (s.Count == 3 && s[0] is "groups" && s[1] is string g && s[2] is int i &&
+            cfg.Groups.FirstOrDefault(kv => string.Equals(kv.Key, g, StringComparison.OrdinalIgnoreCase)).Value is { } list && i < list.Count)
+            return (list[i], cfg.Profiles[0], FlightPhase.PreFlight);
+        if (s.Count == 4 && s[0] is "profiles" && s[1] is int p && p < cfg.Profiles.Count && s[2] is string phase && s[3] is int j)
+        {
+            var profile = cfg.Profiles[p];
+            var (steps, ph) = phase switch
+            {
+                "inFlight" => (profile.InFlight, FlightPhase.InFlight),
+                "postFlight" => (profile.PostFlight, FlightPhase.PostFlight),
+                _ => (profile.PreFlight, FlightPhase.PreFlight),
+            };
+            return j < steps.Count ? (steps[j], profile, ph) : null;
+        }
+        return null;
     }
 
     private void SetHeading(string title, string subtitle, string helpTitle, string helpText)
@@ -1274,6 +1403,8 @@ internal sealed class ConfigForm : Form
             {
                 var count = (_doc.Find(info.Path.Parent) as JArray)?.Items.Count ?? 0;
                 var off = o["enabled"] is JValue { Kind: JValueKind.False };
+                Item("Test this step now…", () => _ = TestSelectedAsync(), "Ctrl+T", enabled: !_testing);
+                items.Add(new ToolStripSeparator());
                 AddStepMenu("Add step after");
                 Item("Duplicate", Duplicate, "Ctrl+D");
                 Item(off ? "Enable" : "Disable", ToggleSelected, "Ctrl+E");
@@ -1672,6 +1803,7 @@ internal sealed class ConfigForm : Form
             case Keys.Alt | Keys.Down when _tree.Focused: MoveSelected(+1); return true;
             case Keys.Delete when _tree.Focused: DeleteSelected(); return true;
             case Keys.Control | Keys.D when _tree.Focused: Duplicate(); return true;
+            case Keys.Control | Keys.T: _ = TestSelectedAsync(); return true;
             case Keys.Control | Keys.E when _tree.Focused: ToggleSelected(); return true;
             case Keys.F2 when _tree.Focused: RenameGroup(); return true;
             case Keys.F1: ShowHelp(); return true;

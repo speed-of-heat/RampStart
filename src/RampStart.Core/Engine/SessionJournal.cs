@@ -51,6 +51,9 @@ public sealed class SessionJournal
 
     [JsonIgnore] public bool IsEmpty => Items.Count == 0;
 
+    /// <summary>A journal that's never written to disk (testing a single step from the editor).</summary>
+    [JsonIgnore] public bool InMemory { get; init; }
+
     public void Add(RestoreItem item)
     {
         lock (Gate)
@@ -79,6 +82,7 @@ public sealed class SessionJournal
 
     public void Save()
     {
+        if (InMemory) return;
         lock (Gate)
         {
             Directory.CreateDirectory(AppPaths.DataDirectory);

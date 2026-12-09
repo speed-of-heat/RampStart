@@ -279,7 +279,7 @@ public sealed class SessionRunner
     /// <param name="progress">Optional: reports a step per item (and raises its total to match).</param>
     public static async Task RestoreAsync(SessionJournal journal, ProgressTracker? progress = null)
     {
-        if (journal.IsEmpty) { SessionJournal.Delete(); return; }
+        if (journal.IsEmpty) { if (!journal.InMemory) SessionJournal.Delete(); return; }
         Log.Info($"Restoring {journal.Items.Count} item(s)");
         var items = journal.Items.AsEnumerable().Reverse().ToList();
         progress?.AddToTotal(items.Count);
@@ -299,7 +299,7 @@ public sealed class SessionRunner
             }
             journal.Remove(item);
         }
-        SessionJournal.Delete();
+        if (!journal.InMemory) SessionJournal.Delete();
     }
 
     private static async Task RestoreItemAsync(RestoreItem item)
